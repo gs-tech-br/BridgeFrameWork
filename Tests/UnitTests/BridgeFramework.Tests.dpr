@@ -11,7 +11,9 @@ uses
   DUnitX.Loggers.Xml.NUnit,
   DUnitX.TestFramework,
   BridgeFramework.TestSample in 'BridgeFramework.TestSample.pas',
-  Bridge.Tests.ColumnTypes in 'Bridge.Tests.ColumnTypes.pas';
+  Bridge.Tests.ColumnTypes in 'Bridge.Tests.ColumnTypes.pas',
+  Tests.Shared in '..\ManualValidation\Tests.Shared.pas',
+  Bridge.Tests.RestPut in 'Bridge.Tests.RestPut.pas';
 
 {$R *.res}
 
