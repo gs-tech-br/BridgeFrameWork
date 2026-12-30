@@ -430,13 +430,13 @@ end;
 procedure TBaseConnection.StartTransaction;
 begin
   if InTransaction then
-    raise Exception.Create('Transaction is already active');
+    raise EBridgeConnectionError.Create('Transaction is already active');
 
   try
     FConnection.StartTransaction;
   except
     on E: Exception do
-      raise Exception.Create('Error starting transaction: ' + E.Message);
+      raise EBridgeConnectionError.Create('Error starting transaction: ' + E.Message);
   end;
 end;
 
@@ -444,7 +444,7 @@ procedure TBaseConnection.Commit;
 begin
   Writeln('DEBUG: TBaseConnection.Commit called. InTransaction=' + BoolToStr(InTransaction, True));
   if not InTransaction then
-    raise Exception.Create('No active transaction to commit');
+    raise EBridgeConnectionError.Create('No active transaction to commit');
 
   try
     FConnection.Commit;
@@ -455,7 +455,7 @@ begin
         Rollback;
       except
       end;
-      raise Exception.Create('Error committing transaction: ' + E.Message);
+      raise EBridgeConnectionError.Create('Error committing transaction: ' + E.Message);
     end;
   end;
 end;
@@ -470,7 +470,7 @@ begin
     FConnection.Rollback;
   except
     on E: Exception do
-      raise Exception.Create('Error rolling back transaction: ' + E.Message);
+      raise EBridgeConnectionError.Create('Error rolling back transaction: ' + E.Message);
   end;
 end;
 
@@ -511,11 +511,11 @@ var
   LLastIdSQL: string;
 begin
   if not Assigned(AObject) then
-    raise Exception.Create('Object cannot be null');
+    raise EBridgeConnectionError.Create('Object cannot be null');
 
   LMetaData := TMetaDataManager.Instance.GetMetaData(AObject);
   if not Assigned(LMetaData.PrimaryKeyField) then
-    raise Exception.CreateFmt('A classe %s does not have a primary key defined ([Id]).', [AObject.ClassName]);
+    raise EBridgeConnectionError.CreateFmt('A classe %s does not have a primary key defined ([Id]).', [AObject.ClassName]);
 
   // Use Generator to determine best insert strategy
   if TMetaDataManager.Instance.IsAutoIncrement(AObject) then

@@ -3,10 +3,17 @@ unit Bridge.Connection.Types;
 interface
 
 uses
+  System.SysUtils,
   System.Variants,
   System.TypInfo;
 
 type
+  /// <summary>
+  /// Transaction, connection and SQL generation errors. The message may contain
+  /// database details, so TRestController logs it and hides it from the client.
+  /// </summary>
+  EBridgeConnectionError = class(Exception);
+
   /// <summary>
   /// Represents a parameter for parameterized SQL queries.
   /// Used to prevent SQL Injection by separating values from SQL text.

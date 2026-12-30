@@ -164,6 +164,7 @@ uses
   Bridge.Connection.Types,
   Bridge.Connection.Generator.Interfaces,
   Bridge.Connection.Generator.Base,
+  Bridge.MetaData.Consts,
   Bridge.MetaData.Manager,
   Bridge.MetaData.Mapper,
   Bridge.MetaData.ScriptGenerator,
@@ -286,7 +287,7 @@ begin
     begin
       TMetaDataManager.Instance.GetMetaData(TOrmByteColumn);
     end,
-    Exception
+    EBridgeMetaDataError
   );
 end;
 
@@ -297,7 +298,7 @@ begin
     begin
       TMetaDataManager.Instance.GetMetaData(TOrmNullIfZeroDouble);
     end,
-    Exception
+    EBridgeMetaDataError
   );
 end;
 

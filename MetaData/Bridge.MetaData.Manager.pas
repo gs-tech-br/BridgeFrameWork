@@ -720,7 +720,7 @@ begin
   begin
     Result := LMetaData.PrimaryKeyColumn;
     if Result.IsEmpty then
-      raise Exception.CreateFmt(TMetaDataConsts.TAG_ID_MISSING,
+      raise EBridgeMetaDataError.CreateFmt(TMetaDataConsts.TAG_ID_MISSING,
         [TReservedVocabulary.KEY, AClassType.ClassName]);
     Exit;
   end;
@@ -729,7 +729,7 @@ begin
   begin
     Result := LMetaData.CompositeKeyColumn;
     if Result.IsEmpty then
-      raise Exception.CreateFmt(TMetaDataConsts.TAG_COMPOSITE_KEY_MISSING,
+      raise EBridgeMetaDataError.CreateFmt(TMetaDataConsts.TAG_COMPOSITE_KEY_MISSING,
         [TReservedVocabulary.COMPOSITE_KEY, AClassType.ClassName]);
     Exit;
   end;
@@ -801,7 +801,7 @@ end;
 function TMetaDataManager.IsAutoIncrement(AObject: TObject): Boolean;
 begin
   if not Assigned(AObject) then
-    raise Exception.Create(TMetaDataConsts.NULL_OBJECT);
+    raise EBridgeMetaDataError.Create(TMetaDataConsts.NULL_OBJECT);
   Result := GetMetaData(AObject).IsAutoIncrement;
 end;
 
@@ -868,14 +868,14 @@ begin
     LTypeName := '(unknown)';
 
   if (not LIsInteger) and HasFieldAttribute(AField, AType, NullIfZeroAttribute) then
-    raise Exception.CreateFmt(TMetaDataConsts.UNSUPPORTED_NULL_IF_ZERO, [AType.Name, AField.Name, LTypeName]);
+    raise EBridgeMetaDataError.CreateFmt(TMetaDataConsts.UNSUPPORTED_NULL_IF_ZERO, [AType.Name, AField.Name, LTypeName]);
 
   if LSupported then
     // A Variant without [Column] stays internal state, as before this check existed.
     Exit((LFieldType.TypeKind <> tkVariant) or HasFieldAttribute(AField, AType, ColumnAttribute));
 
   if HasFieldAttribute(AField, AType, ColumnAttribute) then
-    raise Exception.CreateFmt(TMetaDataConsts.UNSUPPORTED_COLUMN_TYPE, [AType.Name, AField.Name, LTypeName]);
+    raise EBridgeMetaDataError.CreateFmt(TMetaDataConsts.UNSUPPORTED_COLUMN_TYPE, [AType.Name, AField.Name, LTypeName]);
 
   // Fields mapped only by naming convention are skipped: writing them with a
   // mismatched setter would corrupt the object.
@@ -935,7 +935,7 @@ begin
       // Fallback Path (Context RTTI - slower but safe if field lookup failed)
       // Implementation omitted for brevity/optimization focus. 
       // If setup correctly, Offset should always be >= 0.
-      raise Exception.CreateFmt('SoftDelete field "%s" not found for optimization.', 
+      raise EBridgeMetaDataError.CreateFmt('SoftDelete field "%s" not found for optimization.', 
         [LMetaData.SoftDelete.FieldName]);
     end;
   end;
@@ -963,7 +963,7 @@ begin
       // Fallback Path (Context RTTI - slower but safe if field lookup failed)
       // Implementation omitted for brevity/optimization focus. 
       // If setup correctly, Offset should always be >= 0.
-      raise Exception.CreateFmt('SoftDelete field "%s" not found for Restore.', 
+      raise EBridgeMetaDataError.CreateFmt('SoftDelete field "%s" not found for Restore.', 
         [LMetaData.SoftDelete.FieldName]);
     end;
   end;
@@ -989,7 +989,7 @@ begin
   begin
     LProp := LType.GetProperty(APropName);
     if not Assigned(LProp) then
-      raise Exception.CreateFmt(
+      raise EBridgeMetaDataError.CreateFmt(
         'ERRO DE DESENVOLVIMENTO: A propriedade "%s" nao existe na classe "%s".',
         [APropName, AClass.ClassName]);
   end;

@@ -343,7 +343,8 @@ Ao sobrescrever `GetAll`, use `AddQueryFilters` para montar os filtros. Nunca pa
 |---|---|
 | Validacao da entidade, `allowsInsert`, `allowsUpdate` ou `allowsDelete` recusou | 400 com a mensagem |
 | `Exception` levantada por um hook, como `BeforeInsert` ou `SetDefaultFields` | 400 com a mensagem |
-| Erro do banco ou do framework durante a gravacao | 400 com `The operation could not be completed` |
+| PATCH sem campos, com campo inexistente ou com campo de chave | 400 com a mensagem |
+| Erro do banco, de transacao ou do framework durante a gravacao | 400 com `The operation could not be completed` |
 | `EHorseException` dentro de `SafeExecute` | status e texto da excecao |
 | Qualquer outra excecao, inclusive falha ao abrir a conexao | 500 com `Internal Server Error` |
 

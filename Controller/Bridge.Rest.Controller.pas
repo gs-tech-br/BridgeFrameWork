@@ -116,6 +116,7 @@ implementation
 
 uses
   Bridge.Connection.Log.Manager,
+  Bridge.MetaData.Consts,
   Bridge.Model.Errors;
 
 { TRestController }
@@ -123,6 +124,7 @@ uses
 class function TRestController.IsInternalError(E: Exception): Boolean;
 begin
   Result := (E is EDatabaseError) or (E is EExternal) or
+    (E is EBridgeConnectionError) or (E is EBridgeMetaDataError) or
     (E is EBridgeModelError) or (E is EBridgeControllerError);
 end;
 

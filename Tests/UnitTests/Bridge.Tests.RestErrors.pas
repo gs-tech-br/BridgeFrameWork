@@ -54,6 +54,7 @@ type
   private
     function Send(const AMethod, APath, AContent: string; out ABody: string): Integer;
     procedure CheckInternalError(const APath, ADetail: string);
+    procedure CheckGenericRefusal(const ADetail: string);
   public
     [SetupFixture]
     procedure SetupFixture;
@@ -76,11 +77,25 @@ type
     procedure DatabaseErrorOnWrite_IsGeneric;
 
     [Test]
+    procedure CommitFailureInHook_IsGeneric;
+    [Test]
+    procedure CommitWithoutTransactionInHook_IsGeneric;
+    [Test]
+    procedure SecondTransactionInHook_IsGeneric;
+    [Test]
+    procedure MappingErrorInHook_IsGeneric;
+
+    [Test]
     procedure ValidationMessage_ReachesTheClient;
     [Test]
     procedure BusinessMessage_ReachesTheClient;
     [Test]
     procedure BusinessMessageFromSetDefaultFields_ReachesTheClient;
+    [Test]
+    [TestCase('NoField', '{};At least one field must be specified for partial update', ';')]
+    [TestCase('UnknownField', '{"color":1};Field not found in entity: color', ';')]
+    [TestCase('Key', '{"id":2};Cannot update key field: id', ';')]
+    procedure RefusedPatchField_ReachesTheClient(const AContent, AMessage: string);
     [Test]
     procedure HorseException_KeepsStatusAndText;
   end;
@@ -95,6 +110,7 @@ uses
   Bridge.Connection.Log.Manager,
   Bridge.Connection.Log.Provider,
   Bridge.Connection.SQLite,
+  Bridge.MetaData.Manager,
   Bridge.Driver.Config,
   Bridge.Tests.HttpServer,
   Tests.Shared;
@@ -112,6 +128,16 @@ type
     procedure SendDone(Sender: TObject);
     function IsEnabled: Boolean;
     function SendSqlMessagesEnabled: Boolean;
+  end;
+
+  // Byte is not a type that the ORM accepts in a column.
+  [Entity('BROKEN_MAPPING')]
+  TBrokenMapping = class
+  private
+    [Column('FLAG')]
+    FFlag: Byte;
+  public
+    property Flag: Byte read FFlag write FFlag;
   end;
 
   // Database that is always unavailable.
@@ -196,6 +222,18 @@ begin
   end;
 end;
 
+procedure PatchItem(Req: THorseRequest; Res: THorseResponse; Next: TProc);
+var
+  LController: TErrorController;
+begin
+  LController := TErrorController.Create(GConnection);
+  try
+    LController.Patch(Req, Res, Next);
+  finally
+    LController.Free;
+  end;
+end;
+
 procedure RunItemAction(Req: THorseRequest; Res: THorseResponse; Next: TProc);
 var
   LController: TErrorController;
@@ -255,6 +293,7 @@ begin
 
   TTestHttpServer.Start;
   THorse.Post('/error-items', PostItem);
+  THorse.Patch('/error-items/:id', PatchItem);
   THorse.Get('/error-action', RunItemAction);
   THorse.Get('/missing-items', GetMissing);
   THorse.Get('/missing-items/paged', GetMissingPaged);
@@ -340,6 +379,69 @@ begin
   Assert.IsTrue(GErrors.Contains('ERROR_ITEM.NAME'), 'log: ' + GErrors);
 end;
 
+procedure TRestErrorTests.CheckGenericRefusal(const ADetail: string);
+var
+  LBody: string;
+begin
+  Assert.AreEqual(400, Send('POST', '/error-items', '{"id":2,"name":"two"}', LBody), LBody);
+  Assert.AreEqual(GENERIC_REFUSAL, LBody);
+  Assert.IsTrue(GErrors.Contains(ADetail), 'log: ' + GErrors);
+end;
+
+procedure TRestErrorTests.CommitFailureInHook_IsGeneric;
+begin
+  // A connection of its own, so that the failure cannot affect the other tests.
+  GInBeforeInsert :=
+    procedure
+    var
+      LConnection: IConnection;
+    begin
+      LConnection := CreateTestConnection;
+      LConnection.Execute('PRAGMA foreign_keys = ON');
+      LConnection.Execute('CREATE TABLE TX_ITEM (ID INTEGER PRIMARY KEY, PARENT_ID INTEGER ' +
+        'REFERENCES TX_ITEM (ID) DEFERRABLE INITIALLY DEFERRED)');
+      LConnection.StartTransaction;
+      LConnection.Execute('INSERT INTO TX_ITEM VALUES (1, 99)');
+      LConnection.Commit;
+    end;
+  CheckGenericRefusal('Error committing transaction');
+  Assert.IsTrue(GErrors.Contains('FOREIGN KEY'), 'log keeps the database text: ' + GErrors);
+end;
+
+procedure TRestErrorTests.CommitWithoutTransactionInHook_IsGeneric;
+begin
+  GInBeforeInsert :=
+    procedure
+    begin
+      CreateTestConnection.Commit;
+    end;
+  CheckGenericRefusal('No active transaction to commit');
+end;
+
+procedure TRestErrorTests.SecondTransactionInHook_IsGeneric;
+begin
+  GInBeforeInsert :=
+    procedure
+    var
+      LConnection: IConnection;
+    begin
+      LConnection := CreateTestConnection;
+      LConnection.StartTransaction;
+      LConnection.StartTransaction;
+    end;
+  CheckGenericRefusal('Transaction is already active');
+end;
+
+procedure TRestErrorTests.MappingErrorInHook_IsGeneric;
+begin
+  GInBeforeInsert :=
+    procedure
+    begin
+      TMetaDataManager.Instance.GetMetaData(TBrokenMapping);
+    end;
+  CheckGenericRefusal('TBrokenMapping');
+end;
+
 procedure TRestErrorTests.ValidationMessage_ReachesTheClient;
 var
   LBody: string;
@@ -375,6 +477,15 @@ begin
     end;
   Assert.AreEqual(400, Send('POST', '/error-items', '{"id":2,"name":"two"}', LBody), LBody);
   Assert.AreEqual('Unknown strategy', LBody);
+  Assert.AreEqual('', GErrors);
+end;
+
+procedure TRestErrorTests.RefusedPatchField_ReachesTheClient(const AContent, AMessage: string);
+var
+  LBody: string;
+begin
+  Assert.AreEqual(400, Send('PATCH', '/error-items/1', AContent, LBody), LBody);
+  Assert.AreEqual(AMessage, LBody);
   Assert.AreEqual('', GErrors);
 end;
 
