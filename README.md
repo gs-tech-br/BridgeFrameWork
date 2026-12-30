@@ -313,6 +313,17 @@ begin
 end;
 ```
 
+**Regra do id no PUT:** o registro alterado e sempre o da URL (`PUT /categorias/:id`).
+
+| Situacao | Resposta |
+|---|---|
+| Id do corpo igual ao da URL | 200, altera o registro da URL |
+| Id do corpo diferente do da URL | 400, nada e alterado |
+| Id ausente ou nulo no corpo | 200, vale o id da URL |
+| Registro inexistente | 404 |
+
+O PUT grava o registro inteiro: campos omitidos no corpo ficam vazios ou zerados. Para alterar so alguns campos, use PATCH, que nao aceita o id no corpo.
+
 ### 6. Paginacao por Cursor Nativamente no Banco (Novo)
 
 O framework agora expoe nativamente o mecanismo de **Keyset Pagination** por meio de um middleware para Horse. Isso significa que apenas os registros estritamente necessarios sao consultados no banco de dados via `LIMIT`, sem trafegar tabelas inteiras para a memoria.

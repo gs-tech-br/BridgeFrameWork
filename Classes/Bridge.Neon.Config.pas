@@ -74,6 +74,11 @@ type
     class function JSONToObject<T: class, constructor>(AJSON: TJSONValue): T; overload;
 
     /// <summary>
+    /// Nome no JSON do campo da entidade (FIdCliente vira idCliente)
+    /// </summary>
+    class function FieldToJSONName(const AFieldName: string): string;
+
+    /// <summary>
     /// Formata um TJSONValue como string (com ou sem indentacao)
     /// </summary>
     class function Print(AJSONValue: TJSONValue; APretty: Boolean = True): string;
@@ -611,6 +616,11 @@ begin
     Result.Free;
     raise;
   end;
+end;
+
+class function TBridgeNeon.FieldToJSONName(const AFieldName: string): string;
+begin
+  Result := BridgeFieldToJSONName(AFieldName);
 end;
 
 class function TBridgeNeon.Print(AJSONValue: TJSONValue; APretty: Boolean): string;

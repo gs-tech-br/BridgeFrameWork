@@ -338,8 +338,10 @@ begin
       begin
         if SameText(LPropMeta.ColumnName, LKeyColumn) then
         begin
-          if LPropMeta.TypeKind in [tkInteger, tkInt64] then
-            LAdjustedId := StrToIntDef(VarToStr(AId), 0);
+          if LPropMeta.TypeKind = tkInteger then
+            LAdjustedId := StrToIntDef(VarToStr(AId), 0)
+          else if LPropMeta.TypeKind = tkInt64 then
+            LAdjustedId := StrToInt64Def(VarToStr(AId), 0);
           Break;
         end;
       end;

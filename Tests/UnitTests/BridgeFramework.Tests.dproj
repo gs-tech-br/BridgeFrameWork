@@ -71,6 +71,8 @@
         </DelphiCompile>
         <DCCReference Include="BridgeFramework.TestSample.pas"/>
         <DCCReference Include="Bridge.Tests.ColumnTypes.pas"/>
+        <DCCReference Include="..\ManualValidation\Tests.Shared.pas"/>
+        <DCCReference Include="Bridge.Tests.RestPut.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

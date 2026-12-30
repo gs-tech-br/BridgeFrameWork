@@ -6,6 +6,7 @@ uses
   System.Classes,
   System.SysUtils,
   System.JSON,
+  System.Rtti,
   System.Generics.Collections,
   Data.DB,
   Horse,
@@ -618,6 +619,10 @@ begin
   SafeExecute(Res, procedure
     var
       LEntity: T;
+      LExisting: T;
+      LKeyField: TRttiField;
+      LKeyValue: TValue;
+      LBodyId: TJSONValue;
       LBody: TJSONObject;
       LId: string;
       LValidate: TValidate;
@@ -638,13 +643,35 @@ begin
         Exit;
       end;
 
+      LExisting := nil;
       LEntity := T.Create;
       try
+        // The URL chooses the record; the body only carries the new values.
+        LExisting := T.Create;
+        if not Self.Load(TObject(LExisting), LId) then
+        begin
+          Res.Status(THTTPStatus.NotFound);
+          Exit;
+        end;
+
+        LKeyField := TMetaDataManager.Instance.GetPrimaryKeyField(TObject(LEntity));
+        if Assigned(LKeyField) then
+        begin
+          LKeyValue := LKeyField.GetValue(TObject(LExisting));
+          LBodyId := LBody.GetValue(TBridgeNeon.FieldToJSONName(LKeyField.Name));
+          if Assigned(LBodyId) and not (LBodyId is TJSONNull) and
+             (LBodyId.Value <> LId) and (LBodyId.Value <> LKeyValue.ToString) then
+          begin
+            Res.Status(THTTPStatus.BadRequest).Send('Body id does not match URL id');
+            Exit;
+          end;
+        end;
+
         TBridgeNeon.JSONToObject(TObject(LEntity), LBody);
-        
-        // Ideally set ID here, but Model usually handles using Entity ID.
-        // Assuming Entity ID property is mapped correctly.
-        
+
+        if Assigned(LKeyField) then
+          LKeyField.SetValue(TObject(LEntity), LKeyValue);
+
         LValidate := Self.Update(TObject(LEntity));
         
         if LValidate.Success then
@@ -660,6 +687,7 @@ begin
         else
           Res.Status(THTTPStatus.BadRequest).Send(LValidate.Message);
       finally
+        LExisting.Free;
         LEntity.Free;
       end;
     end);
