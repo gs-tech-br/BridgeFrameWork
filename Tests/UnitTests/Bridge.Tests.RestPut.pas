@@ -5,8 +5,6 @@ unit Bridge.Tests.RestPut;
 interface
 
 uses
-  System.Classes,
-  System.Net.HttpClient,
   DUnitX.TestFramework,
   Horse,
   Bridge.MetaData.Attributes,
@@ -63,8 +61,6 @@ type
   [TestFixture]
   TRestPutTests = class
   private
-    FServer: TThread;
-    FClient: THTTPClient;
     procedure Seed(const ATable, AKey, AFirst, ASecond: string);
     function Send(const AMethod, APath, ABody: string): Integer;
     function NameOf(const ATable, AKey, AValue: string): string;
@@ -109,13 +105,9 @@ implementation
 
 uses
   System.SysUtils,
-  System.SyncObjs,
   System.Variants,
-  Horse.Jhonson,
+  Bridge.Tests.HttpServer,
   Tests.Shared;
-
-const
-  TEST_PORT = 19471;
 
 var
   GConnection: IConnection;
@@ -179,52 +171,21 @@ end;
 { TRestPutTests }
 
 procedure TRestPutTests.SetupFixture;
-var
-  LReady: TEvent;
 begin
   GConnection := CreateTestConnection;
   GConnection.Execute('CREATE TABLE PUT_ITEM (ID INTEGER PRIMARY KEY, NAME TEXT)');
   GConnection.Execute('CREATE TABLE PUT_CODE (CODE TEXT PRIMARY KEY, NAME TEXT)');
   GConnection.Execute('CREATE TABLE PUT_BIG (ID BIGINT PRIMARY KEY, NAME TEXT)');
 
-  THorse.Use(Jhonson);
+  TTestHttpServer.Start;
   THorse.Put('/items/:id', PutItem);
   THorse.Patch('/items/:id', PatchItem);
   THorse.Put('/codes/:id', PutCode);
   THorse.Put('/bigs/:id', PutBig);
-
-  FClient := THTTPClient.Create;
-  LReady := TEvent.Create;
-  try
-    THorse.Host := '127.0.0.1';
-    THorse.Port := TEST_PORT;
-    THorse.OnListen :=
-      procedure
-      begin
-        LReady.SetEvent;
-      end;
-
-    // In a console application Listen blocks until StopListen.
-    FServer := TThread.CreateAnonymousThread(
-      procedure
-      begin
-        THorse.Listen;
-      end);
-    FServer.FreeOnTerminate := False;
-    FServer.Start;
-    if LReady.WaitFor(10000) <> wrSignaled then
-      raise Exception.CreateFmt('Test server did not start on port %d', [TEST_PORT]);
-  finally
-    LReady.Free;
-  end;
 end;
 
 procedure TRestPutTests.TearDownFixture;
 begin
-  THorse.StopListen;
-  FServer.WaitFor;
-  FServer.Free;
-  FClient.Free;
   GConnection := nil;
 end;
 
@@ -244,19 +205,8 @@ begin
 end;
 
 function TRestPutTests.Send(const AMethod, APath, ABody: string): Integer;
-var
-  LBody: TStringStream;
-  LRequest: IHTTPRequest;
 begin
-  LBody := TStringStream.Create(ABody, TEncoding.UTF8);
-  try
-    LRequest := FClient.GetRequest(AMethod, Format('http://127.0.0.1:%d%s', [TEST_PORT, APath]));
-    LRequest.SourceStream := LBody;
-    LRequest.AddHeader('Content-Type', 'application/json');
-    Result := FClient.Execute(LRequest).StatusCode;
-  finally
-    LBody.Free;
-  end;
+  Result := TTestHttpServer.Send(AMethod, APath, ABody);
 end;
 
 function TRestPutTests.NameOf(const ATable, AKey, AValue: string): string;

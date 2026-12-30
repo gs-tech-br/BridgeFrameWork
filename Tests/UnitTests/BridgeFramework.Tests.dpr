@@ -10,10 +10,11 @@ uses
   DUnitX.Loggers.Console,
   DUnitX.Loggers.Xml.NUnit,
   DUnitX.TestFramework,
-  BridgeFramework.TestSample in 'BridgeFramework.TestSample.pas',
   Bridge.Tests.ColumnTypes in 'Bridge.Tests.ColumnTypes.pas',
   Tests.Shared in '..\ManualValidation\Tests.Shared.pas',
-  Bridge.Tests.RestPut in 'Bridge.Tests.RestPut.pas';
+  Bridge.Tests.HttpServer in '..\Common\Bridge.Tests.HttpServer.pas',
+  Bridge.Tests.RestPut in 'Bridge.Tests.RestPut.pas',
+  Bridge.Tests.RestFilters in 'Bridge.Tests.RestFilters.pas';
 
 {$R *.res}
 

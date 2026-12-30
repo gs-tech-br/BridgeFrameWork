@@ -73,6 +73,13 @@ type
     function GetMetaData(AObject: TObject): TEntityMetaData; overload;
     function ResolveColumnName(AClassType: TClass; const AKeyOrProperty: string): string;
 
+    /// <summary>
+    /// Finds a mapped property by property or column name, ignoring case.
+    /// Use it for names that come from outside the application: unlike
+    /// ResolveColumnName, an unknown name is refused instead of returned as is.
+    /// </summary>
+    function TryFindProperty(AClassType: TClass; const AName: string; out APropMeta: TPropertyMeta): Boolean;
+
     function GetTableName(AObject: TObject): string; overload;
     function GetTableName(AClassType: TClass): string; overload;
     function GetPrimaryKeyField(AObject: TObject): TRttiField; overload;
@@ -729,6 +736,36 @@ begin
 
   if not LMetaData.ColumnMappings.TryGetValue(AKeyOrProperty, Result) then
     Result := AKeyOrProperty;
+end;
+
+function TMetaDataManager.TryFindProperty(AClassType: TClass; const AName: string;
+  out APropMeta: TPropertyMeta): Boolean;
+var
+  LMetaData: TEntityMetaData;
+  LPropMeta: TPropertyMeta;
+begin
+  Result := False;
+  APropMeta := Default(TPropertyMeta);
+  LMetaData := GetMetaData(AClassType);
+
+  // The property name wins over a column of the same name, as in ResolveColumnName.
+  for LPropMeta in LMetaData.AllProperties do
+  begin
+    if SameText(LPropMeta.RttiField.Name.Substring(1), AName) then
+    begin
+      APropMeta := LPropMeta;
+      Exit(True);
+    end;
+  end;
+
+  for LPropMeta in LMetaData.AllProperties do
+  begin
+    if SameText(LPropMeta.ColumnName, AName) then
+    begin
+      APropMeta := LPropMeta;
+      Exit(True);
+    end;
+  end;
 end;
 
 /// <summary>
