@@ -79,6 +79,13 @@ type
     class function FieldToJSONName(const AFieldName: string): string;
 
     /// <summary>
+    /// False when [JsonIgnore] or [Ignore] keeps the field out of the JSON output.
+    /// Such a field must not be a filter or an order field: the rows returned
+    /// would reveal its value.
+    /// </summary>
+    class function IsFieldSerialized(AEntityClass: TClass; AField: TRttiField): Boolean;
+
+    /// <summary>
     /// Formata um TJSONValue como string (com ou sem indentacao)
     /// </summary>
     class function Print(AJSONValue: TJSONValue; APretty: Boolean = True): string;
@@ -621,6 +628,18 @@ end;
 class function TBridgeNeon.FieldToJSONName(const AFieldName: string): string;
 begin
   Result := BridgeFieldToJSONName(AFieldName);
+end;
+
+class function TBridgeNeon.IsFieldSerialized(AEntityClass: TClass; AField: TRttiField): Boolean;
+var
+  LContext: TRttiContext;
+begin
+  LContext := TRttiContext.Create;
+  try
+    Result := not BridgeFieldIgnoredForJSONSerialize(AField, LContext.GetType(AEntityClass));
+  finally
+    LContext.Free;
+  end;
 end;
 
 class function TBridgeNeon.Print(AJSONValue: TJSONValue; APretty: Boolean): string;

@@ -57,6 +57,12 @@ type
     procedure SetConnection(AConnection: IConnection); virtual;
 
     /// <summary>
+    /// Text placed in TValidate.Message when a write operation raises.
+    /// The default is the exception message; TRestController hides internal errors.
+    /// </summary>
+    function FailureMessage(E: Exception): string; virtual;
+
+    /// <summary>
     /// Sets default field values before Insert.
     /// Override this method to set common fields like CreatedAt, UserId, CompanyId.
     /// </summary>
@@ -291,6 +297,11 @@ begin
   end;
 end;
 
+function TBaseController.FailureMessage(E: Exception): string;
+begin
+  Result := E.Message;
+end;
+
 function TBaseController.LoadList(AList: TObject; ACriteria: TList<TCriterion>): Boolean;
 begin
   Result := False;
@@ -421,7 +432,7 @@ begin
     on E: Exception do
     begin
       Result.Success := False;
-      Result.Message := E.Message;
+      Result.Message := Self.FailureMessage(E);
     end;
   end;
 end;
@@ -471,7 +482,7 @@ begin
       on E: Exception do
       begin
         Result.Success := False;
-        Result.Message := E.Message;
+        Result.Message := Self.FailureMessage(E);
       end;
     end;
   finally
@@ -495,7 +506,7 @@ begin
     on E: Exception do
     begin
       Result.Success := False;
-      Result.Message := E.Message;
+      Result.Message := Self.FailureMessage(E);
     end;
   end;
 end;
@@ -539,7 +550,7 @@ begin
     on E: Exception do
     begin
       Result.Success := False;
-      Result.Message := E.Message;
+      Result.Message := Self.FailureMessage(E);
     end;
   end;
 end;
@@ -587,7 +598,7 @@ begin
       on E: Exception do
       begin
         Result.Success := False;
-        Result.Message := E.Message;
+        Result.Message := Self.FailureMessage(E);
       end;
     end;
   finally

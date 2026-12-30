@@ -24,6 +24,10 @@ const
   // Bridge.Rest.Controller.pas
   SControllerInvalidJson = 'Invalid JSON Body';
   SControllerJsonRequired = 'JSON Body required';
+  SControllerInternalError = 'Internal Server Error';
+  SControllerOperationFailed = 'The operation could not be completed';
+  SControllerUnknownOrder = 'Unknown order field';
+  SControllerInvalidCursor = 'Invalid cursor';
   
   // Bridge.Controller.Registry.pas
   SControllerNotInterface = 'Controller %s does not implement IController';

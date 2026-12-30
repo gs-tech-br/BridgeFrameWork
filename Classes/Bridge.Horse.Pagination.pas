@@ -29,9 +29,26 @@ type
   /// Utility class to handle cursor-based pagination in Horse
   /// </summary>
   THorseCursorPagination = class
+  private
+    class var FMaxPageSize: Integer;
+    class constructor Create;
+    class procedure SetMaxPageSize(AValue: Integer); static;
+    class function LoadCursorValue(AEntity: TObject; const AMeta: TPropertyMeta;
+      AValue: TJSONValue): Boolean;
+    class function LoadCursor(AEntity: TObject; const ACursorStr: string;
+      const AOrderBy: TArray<TOrderByItem>): Boolean;
   public
+    const DEFAULT_MAX_PAGE_SIZE = 1000;
+
     /// <summary>
-    /// Extracts pagination parameters from the request
+    /// Largest page a client can ask for; a larger page_size is reduced to it.
+    /// Set it once, when the application starts.
+    /// </summary>
+    class property MaxPageSize: Integer read FMaxPageSize write SetMaxPageSize;
+
+    /// <summary>
+    /// Extracts pagination parameters from the request. A page_size that is
+    /// missing, not a number, zero or negative becomes ADefaultPageSize.
     /// </summary>
     class function ParseParams(Req: THorseRequest; ADefaultPageSize: Integer = 20): THorsePaginationParams;
 
@@ -42,9 +59,20 @@ type
     class function EncodeCursor(AEntity: TObject; const AOrderBy: TArray<TOrderByItem>): string; overload;
 
     /// <summary>
-    /// Decodes the cursor token to populate an entity with the values of the last item
+    /// Decodes the cursor token to populate an entity with the values of the last item.
+    /// Returns nil for an invalid cursor, which restarts from the first page.
+    /// Prefer TryDecodeCursor, which reports the invalid cursor.
     /// </summary>
     class function DecodeCursor<T: class, constructor>(const ACursorStr: string): T;
+
+    /// <summary>
+    /// Decodes the cursor for the given order. Returns False when it is malformed or
+    /// when an order or key field is missing or has another type. Only these fields
+    /// are read; any other content is ignored. An empty cursor is valid: AEntity is
+    /// nil (first page). The caller frees AEntity.
+    /// </summary>
+    class function TryDecodeCursor<T: class, constructor>(const ACursorStr: string;
+      const AOrderBy: TArray<TOrderByItem>; out AEntity: T): Boolean;
 
     /// <summary>
     /// Builds the final response with data and pagination metadata
@@ -65,6 +93,11 @@ type
 implementation
 
 uses
+  System.DateUtils,
+  System.Math,
+  System.TypInfo,
+  System.Variants,
+  Bridge.FastRtti,
   Bridge.MetaData.Manager,
   Bridge.ResponseProtection;
 
@@ -83,6 +116,17 @@ end;
 
 { THorseCursorPagination }
 
+class constructor THorseCursorPagination.Create;
+begin
+  FMaxPageSize := DEFAULT_MAX_PAGE_SIZE;
+end;
+
+class procedure THorseCursorPagination.SetMaxPageSize(AValue: Integer);
+begin
+  // The controllers ask for PageSize + 1 rows, which must still fit an Integer.
+  FMaxPageSize := EnsureRange(AValue, 1, MaxInt - 1);
+end;
+
 class function THorseCursorPagination.ParseParams(Req: THorseRequest; ADefaultPageSize: Integer): THorsePaginationParams;
 var
   LPageSizeStr: string;
@@ -93,7 +137,9 @@ begin
     Result.PageSize := ADefaultPageSize;
 
   if Result.PageSize <= 0 then
-    Result.PageSize := ADefaultPageSize;
+    Result.PageSize := ADefaultPageSize
+  else if Result.PageSize > FMaxPageSize then
+    Result.PageSize := FMaxPageSize;
 
   Result.CursorStr := Req.Query['cursor'];
   Result.OrderBy := Req.Query['order_by'];
@@ -188,34 +234,221 @@ end;
 
 class function THorseCursorPagination.DecodeCursor<T>(const ACursorStr: string): T;
 var
-  LJsonStr: string;
-  LJsonObj: TJSONObject;
+  LJson: TJSONValue;
 begin
   Result := nil;
   if ACursorStr.Trim.IsEmpty then
     Exit;
 
+  LJson := nil;
   try
-    // System.NetEncoding does not have a Base64URL by default in older Delphis, 
-    // but we can use Base64 String decoding. URL Encoding needs to be handled?
-    // Delphi's TNetEncoding.Base64 string decode handles standard Base64.
-    LJsonStr := TNetEncoding.Base64.Decode(ACursorStr);
-    
-    LJsonObj := TJSONObject.ParseJSONValue(LJsonStr) as TJSONObject;
-    if Assigned(LJsonObj) then
-    begin
-      Result := T.Create;
-      try
-        TBridgeNeon.JSONToObject(Result, LJsonObj);
-      except
-        Result.Free;
-        raise;
+    try
+      LJson := TJSONObject.ParseJSONValue(TNetEncoding.Base64.Decode(ACursorStr));
+      if LJson is TJSONObject then
+      begin
+        Result := T.Create;
+        TBridgeNeon.JSONToObject(Result, LJson);
       end;
-    end;
-  except
-    // Invalid cursor format - return nil to start from beginning
-    if Assigned(Result) then
+    except
+      // Invalid cursor format - return nil to start from beginning
       FreeAndNil(Result);
+    end;
+  finally
+    LJson.Free;
+  end;
+end;
+
+class function THorseCursorPagination.TryDecodeCursor<T>(const ACursorStr: string;
+  const AOrderBy: TArray<TOrderByItem>; out AEntity: T): Boolean;
+var
+  LEntity: T;
+begin
+  AEntity := nil;
+  if ACursorStr.Trim.IsEmpty then
+    Exit(True);
+
+  LEntity := T.Create;
+  try
+    Result := LoadCursor(TObject(LEntity), ACursorStr, AOrderBy);
+    if Result then
+    begin
+      AEntity := LEntity;
+      LEntity := nil;
+    end;
+  finally
+    LEntity.Free;
+  end;
+end;
+
+/// <summary>
+/// Reads the order fields and the keys, the same fields that EncodeCursor writes
+/// and that the generated SQL compares.
+/// </summary>
+class function THorseCursorPagination.LoadCursor(AEntity: TObject;
+  const ACursorStr: string; const AOrderBy: TArray<TOrderByItem>): Boolean;
+var
+  LJson: TJSONValue;
+  LMetaData: TEntityMetaData;
+  LPropMeta: TPropertyMeta;
+  LOrderItem: TOrderByItem;
+
+  function LoadField(const AMeta: TPropertyMeta): Boolean;
+  var
+    LValue: TJSONValue;
+  begin
+    LValue := TJSONObject(LJson).GetValue(TBridgeNeon.FieldToJSONName(AMeta.RttiField.Name));
+    if Assigned(LValue) then
+      Exit(LoadCursorValue(AEntity, AMeta, LValue));
+
+    // TBridgeNeon leaves a Variant with NULL out of the JSON; a key is never NULL.
+    Result := (AMeta.TypeKind = tkVariant) and
+      (AMeta.RttiField <> LMetaData.PrimaryKeyField) and
+      (AMeta.RttiField <> LMetaData.CompositeKeyField);
+    if Result then
+      TFastField.SetVariant(AEntity, AMeta.Offset, Null);
+  end;
+
+begin
+  Result := False;
+  LJson := nil;
+  try
+    try
+      // A '+' that the client did not percent-encode arrives as a space.
+      LJson := TJSONObject.ParseJSONValue(
+        TNetEncoding.Base64.Decode(ACursorStr.Trim.Replace(' ', '+')));
+      if not (LJson is TJSONObject) then
+        Exit;
+
+      LMetaData := TMetaDataManager.Instance.GetMetaData(AEntity);
+
+      for LOrderItem in AOrderBy do
+      begin
+        if not TMetaDataManager.Instance.TryFindProperty(AEntity.ClassType,
+             LOrderItem.PropertyName, LPropMeta) or not LoadField(LPropMeta) then
+          Exit;
+      end;
+
+      for LPropMeta in LMetaData.AllProperties do
+      begin
+        if ((LPropMeta.RttiField = LMetaData.PrimaryKeyField) or
+            (LPropMeta.RttiField = LMetaData.CompositeKeyField)) and
+           not LoadField(LPropMeta) then
+          Exit;
+      end;
+
+      Result := True;
+    except
+      // Not Base64, not UTF-8 or a value out of range: the cursor is invalid.
+      Result := False;
+    end;
+  finally
+    LJson.Free;
+  end;
+end;
+
+/// <summary>
+/// Converts one cursor value, accepting only what TBridgeNeon writes for the type.
+/// </summary>
+class function THorseCursorPagination.LoadCursorValue(AEntity: TObject;
+  const AMeta: TPropertyMeta; AValue: TJSONValue): Boolean;
+var
+  LText: string;
+  LIsNumber: Boolean;
+  LIsText: Boolean;
+  LInteger: Integer;
+  LInt64: Int64;
+  LDouble: Double;
+  LCurrency: Currency;
+  LDate: TDateTime;
+begin
+  Result := False;
+
+  if AValue is TJSONNull then
+  begin
+    // [NullIfZero] writes the zero as null, and the new entity already has zero.
+    Result := AMeta.NullIfZero or (AMeta.TypeKind = tkVariant);
+    if AMeta.TypeKind = tkVariant then
+      TFastField.SetVariant(AEntity, AMeta.Offset, Null);
+    Exit;
+  end;
+
+  LText := AValue.Value;
+  LIsNumber := AValue is TJSONNumber;
+  LIsText := (AValue is TJSONString) and not LIsNumber; // TJSONNumber is a TJSONString
+
+  case AMeta.TypeKind of
+    tkInteger:
+      begin
+        Result := LIsNumber and TryStrToInt(LText, LInteger);
+        if Result then
+          TFastField.SetInteger(AEntity, AMeta.Offset, LInteger);
+      end;
+
+    tkInt64:
+      begin
+        Result := LIsNumber and TryStrToInt64(LText, LInt64);
+        if Result then
+          TFastField.SetInt64(AEntity, AMeta.Offset, LInt64);
+      end;
+
+    tkFloat:
+      if AMeta.IsCurrency then
+      begin
+        Result := LIsNumber and TryStrToCurr(LText, LCurrency, TFormatSettings.Invariant);
+        if Result then
+          TFastField.SetCurrency(AEntity, AMeta.Offset, LCurrency);
+      end
+      else if (AMeta.RttiField.FieldType.Handle = TypeInfo(TDateTime)) or
+              (AMeta.RttiField.FieldType.Handle = TypeInfo(TDate)) or
+              (AMeta.RttiField.FieldType.Handle = TypeInfo(TTime)) then
+      begin
+        // The zero date is written as an empty text.
+        LDate := 0;
+        if LText.IsEmpty then
+          Result := LIsText
+        else if AMeta.RttiField.FieldType.Handle = TypeInfo(TTime) then
+          Result := LIsText and TryStrToTime(LText, LDate, TFormatSettings.Invariant)
+        else
+          Result := LIsText and TryISO8601ToDate(LText, LDate, TBridgeNeon.Config.GetUseUTCDate);
+        if Result then
+          TFastField.SetDateTime(AEntity, AMeta.Offset, LDate);
+      end
+      else
+      begin
+        Result := LIsNumber and TryStrToFloat(LText, LDouble, TFormatSettings.Invariant) and
+          not IsInfinite(LDouble);
+        if Result then
+          TFastField.SetDouble(AEntity, AMeta.Offset, LDouble);
+      end;
+
+    tkEnumeration:
+      begin
+        Result := AValue is TJSONBool;
+        if Result then
+          TFastField.SetBoolean(AEntity, AMeta.Offset, TJSONBool(AValue).AsBoolean);
+      end;
+
+    tkUString:
+      begin
+        Result := LIsText;
+        if Result then
+          TFastField.SetString(AEntity, AMeta.Offset, LText);
+      end;
+
+    tkVariant:
+      begin
+        Result := True;
+        if LIsNumber and TryStrToInt64(LText, LInt64) then
+          TFastField.SetVariant(AEntity, AMeta.Offset, LInt64)
+        else if LIsNumber and TryStrToFloat(LText, LDouble, TFormatSettings.Invariant) then
+          TFastField.SetVariant(AEntity, AMeta.Offset, LDouble)
+        else if AValue is TJSONBool then
+          TFastField.SetVariant(AEntity, AMeta.Offset, TJSONBool(AValue).AsBoolean)
+        else if LIsText then
+          TFastField.SetVariant(AEntity, AMeta.Offset, LText)
+        else
+          Result := False;
+      end;
   end;
 end;
 

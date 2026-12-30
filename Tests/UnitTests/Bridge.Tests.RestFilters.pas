@@ -27,11 +27,23 @@ type
     [Column('UNIT_COST')]
     [ProtectedField('cost.view')]
     FUnitCost: Double;
+    [Column('PIN')]
+    [JsonIgnore(True, False)]
+    FPin: string;
+    [Column('TOKEN')]
+    FToken: string;
+    [Column('NOTE')]
+    [JsonIgnore(False, True)]
+    FNote: string;
   public
     property Id: Integer read FId write FId;
     property Name: string read FName write FName;
     property IdGroup: Integer read FIdGroup write FIdGroup;
     property UnitCost: Double read FUnitCost write FUnitCost;
+    property Pin: string read FPin write FPin;
+    [JsonIgnore]
+    property Token: string read FToken write FToken;
+    property Note: string read FNote write FNote;
   end;
 
   // Every test runs against both listing routes.
@@ -77,6 +89,11 @@ type
     [TestCase('List', '/filter-items')]
     [TestCase('Paged', '/filter-items/paged')]
     procedure ProtectedField_IsForbidden(const APath: string);
+
+    [Test]
+    [TestCase('List', '/filter-items')]
+    [TestCase('Paged', '/filter-items/paged')]
+    procedure JsonIgnoredField_IsRefused(const APath: string);
   end;
 
 implementation
@@ -124,10 +141,10 @@ begin
   GConnection := CreateTestConnection;
   // SECRET exists in the table but not in the entity.
   GConnection.Execute('CREATE TABLE FILTER_ITEM (ID INTEGER PRIMARY KEY, NAME TEXT, ' +
-    'GROUP_ID INTEGER, UNIT_COST REAL, SECRET TEXT)');
-  GConnection.Execute('INSERT INTO FILTER_ITEM VALUES (1, ''one'', 10, 1.5, ''x'')');
-  GConnection.Execute('INSERT INTO FILTER_ITEM VALUES (2, ''two'', 10, 2.5, ''x'')');
-  GConnection.Execute('INSERT INTO FILTER_ITEM VALUES (3, ''three'', 20, 3.5, ''x'')');
+    'GROUP_ID INTEGER, UNIT_COST REAL, SECRET TEXT, PIN TEXT, TOKEN TEXT, NOTE TEXT)');
+  GConnection.Execute('INSERT INTO FILTER_ITEM VALUES (1, ''one'', 10, 1.5, ''x'', ''p123'', ''t456'', ''n789'')');
+  GConnection.Execute('INSERT INTO FILTER_ITEM VALUES (2, ''two'', 10, 2.5, ''x'', ''p123'', ''t456'', ''n789'')');
+  GConnection.Execute('INSERT INTO FILTER_ITEM VALUES (3, ''three'', 20, 3.5, ''x'', ''p123'', ''t456'', ''n789'')');
   GConnection.Execute('CREATE TABLE FILTER_USER (PWD TEXT)');
   GConnection.Execute('INSERT INTO FILTER_USER VALUES (''s3cret'')');
 
@@ -231,6 +248,17 @@ begin
   CheckRefused(403, APath, 'unitCost', '3.5');
   CheckRefused(403, APath, 'UNIT_COST', '3.5');
   CheckRefused(403, APath, ' unitCost ', '3.5');
+end;
+
+procedure TRestFilterTests.JsonIgnoredField_IsRefused(const APath: string);
+begin
+  // LIKE '%p1%' used to tell whether the hidden value contains the text.
+  CheckRefused(400, APath, 'pin', 'p1');
+  CheckRefused(400, APath, 'PIN', 'zzz');
+  CheckRefused(400, APath, 'token', 't4');
+  CheckRefused(400, APath, ' Token ', 't4');
+  // Only the input is ignored: the response shows the value.
+  Assert.AreEqual(3, RowCount(APath, 'note=n7'));
 end;
 
 initialization
