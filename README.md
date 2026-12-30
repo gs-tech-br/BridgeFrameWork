@@ -324,6 +324,16 @@ end;
 
 O PUT grava o registro inteiro: campos omitidos no corpo ficam vazios ou zerados. Para alterar so alguns campos, use PATCH, que nao aceita o id no corpo.
 
+**Filtros no GET:** em `GET /categorias` e `GET /categorias/paged`, cada parametro da URL (exceto `page_size`, `cursor`, `order_by` e `order_desc`) e um filtro. O nome pode ser o da propriedade ou o da coluna, sem diferenciar maiusculas de minusculas.
+
+| Situacao | Resposta |
+|---|---|
+| Propriedade mapeada na entidade | 200, lista filtrada |
+| Nome que nao esta mapeado, mesmo que a coluna exista na tabela | 400 |
+| Campo com `[ProtectedField]` sem o privilegio | 403 |
+
+Ao sobrescrever `GetAll`, use `AddQueryFilters` para montar os filtros. Nunca passe um nome vindo da requisicao para `ResolveColumnName`: ele devolve nomes desconhecidos sem alteracao, e o resultado vai direto para o SQL.
+
 ### 6. Paginacao por Cursor Nativamente no Banco (Novo)
 
 O framework agora expoe nativamente o mecanismo de **Keyset Pagination** por meio de um middleware para Horse. Isso significa que apenas os registros estritamente necessarios sao consultados no banco de dados via `LIMIT`, sem trafegar tabelas inteiras para a memoria.

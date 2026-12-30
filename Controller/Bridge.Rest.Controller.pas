@@ -44,6 +44,14 @@ type
 
   protected
     procedure SafeExecute(Res: THorseResponse; AAction: TProc); virtual;
+
+    /// <summary>
+    /// Turns the query string into criteria. Only mapped properties are accepted,
+    /// because the column name is written directly into the SQL.
+    /// Returns False when a filter is refused; the response is already filled.
+    /// </summary>
+    function AddQueryFilters(AEntityClass: TClass; Req: THorseRequest; Res: THorseResponse;
+      ACriteria: TList<TCriterion>): Boolean;
   end;
 
   /// <summary>
@@ -111,6 +119,56 @@ begin
     on E: Exception do
       Res.Send('Error: ' + E.Message).Status(THTTPStatus.InternalServerError);
   end;
+end;
+
+function TRestController.AddQueryFilters(AEntityClass: TClass; Req: THorseRequest;
+  Res: THorseResponse; ACriteria: TList<TCriterion>): Boolean;
+var
+  LPair: TPair<string, string>;
+  LName, LVal: string;
+  LPropMeta: TPropertyMeta;
+begin
+  Result := False;
+
+  for LPair in Req.Query.Dictionary do
+  begin
+    LName := LPair.Key.Trim;
+    if SameText(LName, 'page_size') or SameText(LName, 'cursor') or
+       SameText(LName, 'order_by') or SameText(LName, 'order_desc') then
+      Continue;
+
+    // The name is not echoed: it is untrusted and the response is not JSON.
+    if not TMetaDataManager.Instance.TryFindProperty(AEntityClass, LName, LPropMeta) then
+    begin
+      Res.Status(THTTPStatus.BadRequest).Send('Unknown filter field');
+      Exit;
+    end;
+
+    if not TBridgeResponseProtectionManager.CanAccessProperty(AEntityClass, LPropMeta.ColumnName) then
+    begin
+      Res.Status(THTTPStatus.Forbidden).Send('Forbidden filter field: ' + LName);
+      Exit;
+    end;
+
+    LVal := LPair.Value;
+
+    // Remove wrapping quotes if present
+    if (LVal.Length >= 2) and (LVal.StartsWith('''')) and (LVal.EndsWith('''')) then
+      LVal := LVal.Substring(1, LVal.Length - 2)
+    else if (LVal.Length >= 2) and (LVal.StartsWith('"')) and (LVal.EndsWith('"')) then
+      LVal := LVal.Substring(1, LVal.Length - 2);
+
+    case LPropMeta.TypeKind of
+      tkInteger, tkInt64:
+        ACriteria.Add(TCriterion.Create(LPropMeta.ColumnName, '=', StrToIntDef(LVal, 0)));
+      tkString, tkLString, tkWString, tkUString:
+        ACriteria.Add(TCriterion.Create(LPropMeta.ColumnName, 'LIKE', '%' + LVal + '%'));
+    else
+      ACriteria.Add(TCriterion.Create(LPropMeta.ColumnName, '=', LVal));
+    end;
+  end;
+
+  Result := True;
 end;
 
 procedure TRestController.RegisterRoutes(App: THorse; const BasePath: string);
@@ -311,72 +369,24 @@ begin
       LParams: THorsePaginationParams;
       LLastItem: T;
       LJsonValue: TJSONValue;
-      LPair: TPair<string, string>;
-      LQueryName, LColName, LVal: string;
-      LMetaData: TEntityMetaData;
-      LPropMeta: TPropertyMeta;
-      LIsMapped: Boolean;
     begin
       LList := TObjectList<T>.Create;
       LCriteria := TList<TCriterion>.Create;
-      LMetaData := TMetaDataManager.Instance.GetMetaData(T);
-      
-      for LPair in Req.Query.Dictionary do
-      begin
-        LQueryName := LPair.Key.Trim.ToLower;
-        if (LQueryName = 'page_size') or (LQueryName = 'cursor') or
-           (LQueryName = 'order_by') or (LQueryName = 'order_desc') then
-          Continue;
+      LLastItem := nil;
+      try
+        if not Self.AddQueryFilters(T, Req, Res, LCriteria) then
+          Exit;
 
-        if not TBridgeResponseProtectionManager.CanAccessProperty(T, LPair.Key) then
+        LParams := THorseCursorPagination.ParseParams(Req, 20); // Default 20
+        if (not LParams.OrderBy.Trim.IsEmpty) and
+           (not TBridgeResponseProtectionManager.CanAccessProperty(T, LParams.OrderBy)) then
         begin
-          Res.Status(THTTPStatus.Forbidden).Send('Forbidden filter field: ' + LPair.Key);
+          Res.Status(THTTPStatus.Forbidden).Send('Forbidden order field: ' + LParams.OrderBy);
           Exit;
         end;
 
-        LColName := TMetaDataManager.Instance.ResolveColumnName(T, LPair.Key);
-        LVal := LPair.Value;
-        
-        // Remove wrapping quotes if present
-        if (LVal.Length >= 2) and (LVal.StartsWith('''')) and (LVal.EndsWith('''')) then
-          LVal := LVal.Substring(1, LVal.Length - 2)
-        else if (LVal.Length >= 2) and (LVal.StartsWith('"')) and (LVal.EndsWith('"')) then
-          LVal := LVal.Substring(1, LVal.Length - 2);
-          
-        // Mapeia o tipo da propriedade para aplicar a condicao correta (LIKE ou =) e tipagem (StrToIntDef para Integer)
-        LIsMapped := False;
-        for LPropMeta in LMetaData.AllProperties do
-        begin
-          if SameText(LPropMeta.ColumnName, LColName) then
-          begin
-            LIsMapped := True;
-            case LPropMeta.TypeKind of
-              tkInteger, tkInt64:
-                LCriteria.Add(TCriterion.Create(LColName, '=', StrToIntDef(LVal, 0)));
-              tkString, tkLString, tkWString, tkUString:
-                LCriteria.Add(TCriterion.Create(LColName, 'LIKE', '%' + LVal + '%'));
-              else
-                LCriteria.Add(TCriterion.Create(LColName, '=', LVal));
-            end;
-            Break;
-          end;
-        end;
+        LLastItem := THorseCursorPagination.DecodeCursor<T>(LParams.CursorStr);
 
-        // Fallback for non-mapped columns, assumes string comparison default
-        if not LIsMapped then
-          LCriteria.Add(TCriterion.Create(LColName, '=', LVal));
-      end;
-      
-      LParams := THorseCursorPagination.ParseParams(Req, 20); // Default 20
-      if (not LParams.OrderBy.Trim.IsEmpty) and
-         (not TBridgeResponseProtectionManager.CanAccessProperty(T, LParams.OrderBy)) then
-      begin
-        Res.Status(THTTPStatus.Forbidden).Send('Forbidden order field: ' + LParams.OrderBy);
-        Exit;
-      end;
-
-      LLastItem := THorseCursorPagination.DecodeCursor<T>(LParams.CursorStr);
-      try
         // Request one extra item to check if there are more pages
         if Self.LoadNext<T>(LList, TObject(LLastItem), LParams.PageSize + 1, LParams.GetOrderByItems, LCriteria) then
         begin
@@ -403,73 +413,24 @@ begin
       LLastItem: T;
       LNextCursor: string;
       LHasMore: Boolean;
-      LPair: TPair<string, string>;
-      LQueryName, LColName, LVal: string;
-      LMetaData: TEntityMetaData;
-      LPropMeta: TPropertyMeta;
-      LIsMapped: Boolean;
     begin
       LList := TObjectList<T>.Create;
       LCriteria := TList<TCriterion>.Create;
-      LMetaData := TMetaDataManager.Instance.GetMetaData(T);
-      
-      for LPair in Req.Query.Dictionary do
-      begin
-        LQueryName := LPair.Key.Trim.ToLower;
-        if (LQueryName = 'page_size') or (LQueryName = 'cursor') or
-           (LQueryName = 'order_by') or (LQueryName = 'order_desc') then
-          Continue;
+      LLastItem := nil;
+      try
+        if not Self.AddQueryFilters(T, Req, Res, LCriteria) then
+          Exit;
 
-        if not TBridgeResponseProtectionManager.CanAccessProperty(T, LPair.Key) then
+        LParams := THorseCursorPagination.ParseParams(Req, 20); // Default 20
+        if (not LParams.OrderBy.Trim.IsEmpty) and
+           (not TBridgeResponseProtectionManager.CanAccessProperty(T, LParams.OrderBy)) then
         begin
-          Res.Status(THTTPStatus.Forbidden).Send('Forbidden filter field: ' + LPair.Key);
+          Res.Status(THTTPStatus.Forbidden).Send('Forbidden order field: ' + LParams.OrderBy);
           Exit;
         end;
 
-        LColName := TMetaDataManager.Instance.ResolveColumnName(T, LPair.Key);
-        LVal := LPair.Value;
-        
-        // Remove wrapping quotes if present
-        if (LVal.Length >= 2) and (LVal.StartsWith('''')) and (LVal.EndsWith('''')) then
-          LVal := LVal.Substring(1, LVal.Length - 2)
-        else if (LVal.Length >= 2) and (LVal.StartsWith('"')) and (LVal.EndsWith('"')) then
-          LVal := LVal.Substring(1, LVal.Length - 2);
+        LLastItem := THorseCursorPagination.DecodeCursor<T>(LParams.CursorStr);
 
-        // Mapeia o tipo da propriedade para aplicar a condicao correta (LIKE ou =) e tipagem (StrToIntDef para Integer)
-        LIsMapped := False;
-        for LPropMeta in LMetaData.AllProperties do
-        begin
-          if SameText(LPropMeta.ColumnName, LColName) then
-          begin
-            LIsMapped := True;
-            case LPropMeta.TypeKind of
-              tkInteger, tkInt64:
-                LCriteria.Add(TCriterion.Create(LColName, '=', StrToIntDef(LVal, 0)));
-              tkString, tkLString, tkWString, tkUString:
-                LCriteria.Add(TCriterion.Create(LColName, 'LIKE', '%' + LVal + '%'));
-              else
-                LCriteria.Add(TCriterion.Create(LColName, '=', LVal));
-            end;
-            Break;
-          end;
-        end;
-
-        // Fallback for non-mapped columns, assumes string comparison default
-        if not LIsMapped then
-          LCriteria.Add(TCriterion.Create(LColName, '=', LVal));
-      end;
-      
-      LParams := THorseCursorPagination.ParseParams(Req, 20); // Default 20
-      if (not LParams.OrderBy.Trim.IsEmpty) and
-         (not TBridgeResponseProtectionManager.CanAccessProperty(T, LParams.OrderBy)) then
-      begin
-        Res.Status(THTTPStatus.Forbidden).Send('Forbidden order field: ' + LParams.OrderBy);
-        Exit;
-      end;
-
-      LLastItem := THorseCursorPagination.DecodeCursor<T>(LParams.CursorStr);
-      
-      try
         // Request one extra item to check if there are more pages
         if Self.LoadNext<T>(LList, TObject(LLastItem), LParams.PageSize + 1, LParams.GetOrderByItems, LCriteria) then
         begin
