@@ -96,6 +96,8 @@
         <DCCReference Include="Bridge.Tests.Concurrency.pas"/>
         <DCCReference Include="..\Common\Bridge.Tests.OfflineConnections.pas"/>
         <DCCReference Include="Bridge.Tests.Dialects.pas"/>
+        <DCCReference Include="..\Common\Bridge.Tests.PostgresServer.pas"/>
+        <DCCReference Include="Bridge.Tests.Postgres.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

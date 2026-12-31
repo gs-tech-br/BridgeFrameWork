@@ -388,7 +388,7 @@ O detalhe dos erros internos vai para o log: registre um `ILogProvider` com `TLo
 
 ### 6. Paginacao por Cursor Nativamente no Banco (Novo)
 
-O framework agora expoe nativamente o mecanismo de **Keyset Pagination** por meio de um middleware para Horse. Isso significa que apenas os registros estritamente necessarios sao consultados no banco de dados via `LIMIT`, sem trafegar tabelas inteiras para a memoria.
+O framework agora expoe nativamente o mecanismo de **Keyset Pagination** por meio de um middleware para Horse. Isso significa que apenas os registros estritamente necessarios sao consultados no banco de dados, com a clausula de limite de cada banco, sem trafegar tabelas inteiras para a memoria.
 
 Ao usar `TRestController.RegisterRoutes`, a rota paginada `/paged` e injetada automaticamente.
 

@@ -36,7 +36,9 @@ uses
   Bridge.Tests.Async in 'Bridge.Tests.Async.pas',
   Bridge.Tests.Concurrency in 'Bridge.Tests.Concurrency.pas',
   Bridge.Tests.OfflineConnections in '..\Common\Bridge.Tests.OfflineConnections.pas',
-  Bridge.Tests.Dialects in 'Bridge.Tests.Dialects.pas';
+  Bridge.Tests.Dialects in 'Bridge.Tests.Dialects.pas',
+  Bridge.Tests.PostgresServer in '..\Common\Bridge.Tests.PostgresServer.pas',
+  Bridge.Tests.Postgres in 'Bridge.Tests.Postgres.pas';
 
 {$R *.res}
 

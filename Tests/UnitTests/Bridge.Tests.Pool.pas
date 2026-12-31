@@ -116,7 +116,7 @@ type
     procedure Rollback;
   end;
 
-  TOracleCredentials = class(TInterfacedObject, IConnectionCredentialsProvider)
+  TUnknownCredentials = class(TInterfacedObject, IConnectionCredentialsProvider)
   public
     function GetDriverID: string;
     function GetServer: string;
@@ -134,41 +134,45 @@ begin
   raise EBridgeConnectionError.Create('the server is gone');
 end;
 
-{ TOracleCredentials }
+{ TUnknownCredentials }
 
-function TOracleCredentials.GetDriverID: string;
+function TUnknownCredentials.GetDriverID: string;
 begin
   Result := 'Ora';
 end;
 
-function TOracleCredentials.GetServer: string;
+function TUnknownCredentials.GetServer: string;
 begin
   Result := '';
 end;
 
-function TOracleCredentials.GetPort: string;
+function TUnknownCredentials.GetPort: string;
 begin
   Result := '';
 end;
 
-function TOracleCredentials.GetDatabase: string;
+function TUnknownCredentials.GetDatabase: string;
 begin
   Result := '';
 end;
 
-function TOracleCredentials.GetUserName: string;
+function TUnknownCredentials.GetUserName: string;
 begin
   Result := '';
 end;
 
-function TOracleCredentials.GetPassword: string;
+function TUnknownCredentials.GetPassword: string;
 begin
   Result := '';
 end;
 
-function TOracleCredentials.GetDataBaseConnection: TDataBaseConnection;
+function TUnknownCredentials.GetDataBaseConnection: TDataBaseConnection;
+var
+  LUnknown: Byte;
 begin
-  Result := dbOracle;
+  // The six databases are registered: Bridge.Tests.Dialects uses them all.
+  LUnknown := 200;
+  Result := TDataBaseConnection(LUnknown);
 end;
 
 { TPoolTests }
@@ -592,7 +596,7 @@ begin
   Assert.WillRaise(
     procedure
     begin
-      TConnectionFactory.New(TOracleCredentials.Create).CreateDataAccessObject;
+      TConnectionFactory.New(TUnknownCredentials.Create).CreateDataAccessObject;
     end, EBridgeConnectionError);
 end;
 
