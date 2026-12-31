@@ -324,6 +324,10 @@ end;
 
 O PUT grava o registro inteiro: campos omitidos no corpo ficam vazios ou zerados. Para alterar so alguns campos, use PATCH, que nao aceita o id no corpo.
 
+**Nulos no JSON de saida:** uma coluna `[NullIfZero]` com zero aparece como `null`; uma propriedade `Variant` nula fica fora do objeto.
+
+**Soft delete sem valor de restauracao:** com `[SoftDelete(1)]`, `Restore` devolve o campo numerico ou booleano a zero. Para outro valor, informe-o: `[SoftDelete(1, 5)]`.
+
 **Filtros no GET:** em `GET /categorias` e `GET /categorias/paged`, cada parametro da URL (exceto `page_size`, `cursor`, `order_by` e `order_desc`) e um filtro. O nome pode ser o da propriedade ou o da coluna, sem diferenciar maiusculas de minusculas.
 
 | Situacao | Resposta |

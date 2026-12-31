@@ -148,7 +148,7 @@ type
     [Test]
     procedure Write_Text_IsEscaped;
     [Test]
-    procedure Write_NullVariant_IsNull;
+    procedure Write_NullVariant_IsLeftOut;
     [Test]
     procedure Write_NilObject_IsAnEmptyObject;
     [Test]
@@ -341,14 +341,15 @@ begin
   end;
 end;
 
-procedure TJsonTypeTests.Write_NullVariant_IsNull;
+procedure TJsonTypeTests.Write_NullVariant_IsLeftOut;
 var
   LJSON: TJSONObject;
 begin
   FItem.Extra := Null;
   LJSON := TBridgeNeon.ObjectToJSONObject(FItem);
   try
-    Assert.IsTrue(LJSON.GetValue('extra') is TJSONNull);
+    // Unlike [NullIfZero], which writes null.
+    Assert.IsFalse(Has(LJSON, 'extra'), LJSON.ToJSON);
   finally
     LJSON.Free;
   end;

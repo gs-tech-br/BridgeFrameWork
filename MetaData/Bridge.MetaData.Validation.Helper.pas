@@ -371,7 +371,7 @@ begin
   case ATypeKind of
     tkInteger, tkInt64:
       begin
-        if (Integer(AValue) < AMin) or (Integer(AValue) > AMax) then
+        if (Int64(AValue) < AMin) or (Int64(AValue) > AMax) then
         begin
           Result := CreateError(APropertyName, Format(TMetaDataConsts.OUT_OF_RANGE, [APropertyName, VarToStr(AMin), VarToStr(AMax)]), TMetaDataConsts.ERR_RANGE);
         end;
