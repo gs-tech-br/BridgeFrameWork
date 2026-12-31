@@ -58,9 +58,9 @@ type
     [JsonIgnore(True, False)]
     FPassword: string;
     // Shown, never accepted from the client.
-    [Column('STATUS')]
+    [Column('SITUATION')]
     [JsonIgnore(False, True)]
-    FStatus: string;
+    FSituation: string;
     [Column('TOKEN')]
     FToken: string;
     [Ignore]
@@ -69,7 +69,9 @@ type
     property Id: Integer read FId write FId;
     property Both: string read FBoth write FBoth;
     property Password: string read FPassword write FPassword;
-    property Status: string read FStatus write FStatus;
+    // Not "Status": the compiler of Delphi 11 takes it for a member of TObject and
+    // sometimes refuses the unit with E2004.
+    property Situation: string read FSituation write FSituation;
     [JsonIgnore]
     property Token: string read FToken write FToken;
     property Internal: string read FInternal write FInternal;
@@ -647,12 +649,12 @@ begin
     LItem.Id := 1;
     LItem.Both := 'secret';
     LItem.Password := 'secret';
-    LItem.Status := 'open';
+    LItem.Situation := 'open';
     LItem.Token := 'secret';
     LItem.Internal := 'secret';
     LJSON := TBridgeNeon.ObjectToJSONObject(LItem);
 
-    CheckText('{"id":1,"status":"open"}', LJSON.ToJSON);
+    CheckText('{"id":1,"situation":"open"}', LJSON.ToJSON);
   finally
     LJSON.Free;
     LItem.Free;
@@ -666,14 +668,14 @@ var
 begin
   LItem := TJsonHidden.Create;
   LJSON := TJSONObject.ParseJSONValue(
-    '{"id":1,"both":"x","password":"new","status":"x","token":"x","internal":"x"}');
+    '{"id":1,"both":"x","password":"new","situation":"x","token":"x","internal":"x"}');
   try
-    LItem.Status := 'open';
+    LItem.Situation := 'open';
     TBridgeNeon.JSONToObject(LItem, LJSON);
 
     Assert.AreEqual(1, LItem.Id);
     CheckText('new', LItem.Password, 'accepted from the client');
-    CheckText('open', LItem.Status, 'not accepted from the client');
+    CheckText('open', LItem.Situation, 'not accepted from the client');
     CheckText('', LItem.Both, 'field attribute');
     CheckText('', LItem.Token, 'property attribute');
     CheckText('', LItem.Internal, '[Ignore]');
@@ -698,7 +700,7 @@ begin
   try
     LType := LContext.GetType(TJsonHidden);
     Assert.IsTrue(Serialized('FId'), 'FId');
-    Assert.IsTrue(Serialized('FStatus'), 'FStatus');
+    Assert.IsTrue(Serialized('FSituation'), 'FSituation');
     Assert.IsFalse(Serialized('FBoth'), 'FBoth');
     Assert.IsFalse(Serialized('FPassword'), 'FPassword');
     Assert.IsFalse(Serialized('FToken'), 'FToken');
@@ -776,7 +778,7 @@ begin
   AItem.Id := 1;
   AItem.Both := 'secret';
   AItem.Password := 'secret';
-  AItem.Status := 'open';
+  AItem.Situation := 'open';
   AItem.Token := 'secret';
   AItem.Internal := 'secret';
   if AItem is TJsonHiddenChild then
@@ -795,7 +797,7 @@ begin
   Assert.IsFalse(LJSON.ToJSON.Contains('secret'), LJSON.ToJSON);
   Assert.AreEqual(3, LJSON.Count, LJSON.ToJSON);
   CheckText('1', LJSON.GetValue('id').ToJSON);
-  CheckText('"open"', LJSON.GetValue('status').ToJSON);
+  CheckText('"open"', LJSON.GetValue('situation').ToJSON);
   CheckText('"more"', LJSON.GetValue('extra').ToJSON);
 end;
 
@@ -953,15 +955,15 @@ var
   LJSON: TJSONValue;
 begin
   LItem := TJsonHiddenGrandChild.Create;
-  LJSON := TJSONObject.ParseJSONValue('{"id":1,"both":"x","password":"new","status":"x",' +
+  LJSON := TJSONObject.ParseJSONValue('{"id":1,"both":"x","password":"new","situation":"x",' +
     '"token":"x","internal":"x","extra":"more","secret":"x"}');
   try
-    LItem.Status := 'open';
+    LItem.Situation := 'open';
     TBridgeNeon.JSONToObject(LItem, LJSON);
     Assert.AreEqual(1, LItem.Id);
     CheckText('new', LItem.Password, 'accepted from the client');
     CheckText('more', LItem.Extra);
-    CheckText('open', LItem.Status, 'status');
+    CheckText('open', LItem.Situation, 'situation');
     CheckText('', LItem.Both, 'both');
     CheckText('', LItem.Token, 'token');
     CheckText('', LItem.Internal, 'internal');
@@ -978,14 +980,14 @@ var
   LJSON: TJSONValue;
 begin
   LList := TObjectList<TJsonHiddenChild>.Create(True);
-  LJSON := TJSONObject.ParseJSONValue('[{"id":1,"extra":"more","both":"x","status":"x","token":"x"}]');
+  LJSON := TJSONObject.ParseJSONValue('[{"id":1,"extra":"more","both":"x","situation":"x","token":"x"}]');
   try
     TBridgeNeon.JSONToObject(LList, LJSON);
     Assert.AreEqual(1, Integer(LList.Count));
     Assert.AreEqual(1, LList[0].Id);
     CheckText('more', LList[0].Extra);
     CheckText('', LList[0].Both, 'both');
-    CheckText('', LList[0].Status, 'status');
+    CheckText('', LList[0].Situation, 'situation');
     CheckText('', LList[0].Token, 'token');
   finally
     LJSON.Free;

@@ -244,20 +244,23 @@ begin
   end;
 end;
 
-procedure TPoolTests.IdleLimit_FreesTheExcess;
+// Apart from the test: the compiler keeps hidden references until the procedure ends.
+procedure HoldAndRelease(ACount: Integer);
 var
   LHeld: TArray<IConnection>;
   I: Integer;
 begin
+  SetLength(LHeld, ACount);
+  for I := 0 to High(LHeld) do
+    LHeld[I] := TConnectionPool.GetInstance.AcquireConnection;
+  for I := 0 to High(LHeld) do
+    TConnectionPool.GetInstance.ReleaseConnection(LHeld[I]);
+end;
+
+procedure TPoolTests.IdleLimit_FreesTheExcess;
+begin
   SetMaxIdle(2);
-  SetLength(LHeld, 5);
-  for I := 0 to High(LHeld) do
-    LHeld[I] := FPool.AcquireConnection;
-  for I := 0 to High(LHeld) do
-  begin
-    FPool.ReleaseConnection(LHeld[I]);
-    LHeld[I] := nil;
-  end;
+  HoldAndRelease(5);
   TProbeConnection.WaitLiveCount(FLiveBefore + 2);
 end;
 
@@ -542,12 +545,18 @@ begin
   end;
 end;
 
+// The generator has the only reference that is left.
+function GeneratorOfANewConnection: TMetaDataScriptGenerator;
+begin
+  Result := TMetaDataScriptGenerator.Create(TProbeConnection.New);
+end;
+
 procedure TConnectionLifeTests.ScriptGenerator_KeepsTheConnectionItReceived;
 var
   LGenerator: TMetaDataScriptGenerator;
   LResult: TCursorSelectResult;
 begin
-  LGenerator := TMetaDataScriptGenerator.Create(TProbeConnection.New);
+  LGenerator := GeneratorOfANewConnection;
   try
     Assert.AreEqual(FLiveBefore + 1, TProbeConnection.LiveCount);
     LResult := LGenerator.GenerateSelect(TPerson, nil, nil, 7);
