@@ -32,7 +32,20 @@ type
   /// Base REST Controller class.
   /// </summary>
   TRestController = class(TBaseController)
+  private
+    class function IsInternalError(E: Exception): Boolean; static;
+    class procedure LogError(E: Exception; const AContext: string); static;
+    function RefusedOperation(E: Exception): TValidate;
+    function TryFindVisibleProperty(AEntityClass: TClass; const AName: string;
+      out APropMeta: TPropertyMeta): Boolean;
   public
+    // An exception raised by a hook that runs outside the validation of the base
+    // class (SetDefaultFields, allowsInsert...) becomes a refused operation.
+    function Insert(Sender: TObject): TValidate; override;
+    function Update(Sender: TObject): TValidate; override;
+    function UpdatePartial(Sender: TObject; const AFieldsToUpdate: TArray<string>): TValidate; override;
+    function Delete(Sender: TObject): TValidate; override;
+
     procedure Get(Req: THorseRequest; Res: THorseResponse; Next: TProc); virtual;
     procedure GetAll(Req: THorseRequest; Res: THorseResponse; Next: TProc); virtual;
     procedure GetAllPaged(Req: THorseRequest; Res: THorseResponse; Next: TProc); virtual;
@@ -43,11 +56,38 @@ type
     procedure RegisterRoutes(App: THorse; const BasePath: string); virtual;
 
   protected
+    /// <summary>
+    /// Runs the action and answers for its exceptions. EHorseException is meant for
+    /// the client and keeps its status and text; any other exception is logged and
+    /// the client only receives a generic 500.
+    /// </summary>
     procedure SafeExecute(Res: THorseResponse; AAction: TProc); virtual;
 
     /// <summary>
+    /// Database and framework errors are logged and replaced by a generic text;
+    /// the message of any other exception is a business rule and goes to the client.
+    /// </summary>
+    function FailureMessage(E: Exception): string; override;
+
+    /// <summary>
+    /// Takes a connection from the pool. On failure logs the error, answers a
+    /// generic 500 and returns False.
+    /// </summary>
+    class function TryAcquireConnection(Res: THorseResponse; const AContext: string;
+      out AConnection: IConnection): Boolean; static;
+
+    /// <summary>
+    /// Reads page_size, cursor and order_by. order_by must name a mapped property
+    /// that the response shows. Returns False when it is refused; the response is
+    /// already filled.
+    /// </summary>
+    function ReadPagination(AEntityClass: TClass; Req: THorseRequest; Res: THorseResponse;
+      out AParams: THorsePaginationParams): Boolean;
+
+    /// <summary>
     /// Turns the query string into criteria. Only mapped properties are accepted,
-    /// because the column name is written directly into the SQL.
+    /// because the column name is written directly into the SQL. Properties that
+    /// [JsonIgnore] keeps out of the response are treated as unknown.
     /// Returns False when a filter is refused; the response is already filled.
     /// </summary>
     function AddQueryFilters(AEntityClass: TClass; Req: THorseRequest; Res: THorseResponse;
@@ -74,7 +114,126 @@ type
 
 implementation
 
+uses
+  Bridge.Connection.Log.Manager,
+  Bridge.MetaData.Consts,
+  Bridge.Model.Errors;
+
 { TRestController }
+
+class function TRestController.IsInternalError(E: Exception): Boolean;
+begin
+  Result := (E is EDatabaseError) or (E is EExternal) or
+    (E is EBridgeConnectionError) or (E is EBridgeMetaDataError) or
+    (E is EBridgeModelError) or (E is EBridgeControllerError);
+end;
+
+class procedure TRestController.LogError(E: Exception; const AContext: string);
+var
+  LText: string;
+begin
+  LText := E.ClassName + ': ' + E.Message;
+  if TLogManager.GetInstance.LogProvider.IsEnabled then
+    TLogManager.GetInstance.WriteLogError(LText, AContext)
+  else if IsConsole then
+  begin
+    // Without a log provider the detail would be lost.
+    try
+      Writeln(ErrOutput, '[ERRO] ' + AContext + ' - ' + LText);
+    except
+      // No standard error stream; the request must still be answered.
+    end;
+  end;
+end;
+
+function TRestController.FailureMessage(E: Exception): string;
+begin
+  if not IsInternalError(E) then
+    Exit(inherited FailureMessage(E));
+
+  LogError(E, Self.ClassName);
+  Result := SControllerOperationFailed;
+end;
+
+function TRestController.RefusedOperation(E: Exception): TValidate;
+begin
+  Result.Success := False;
+  Result.Message := Self.FailureMessage(E);
+end;
+
+function TRestController.Insert(Sender: TObject): TValidate;
+begin
+  try
+    Result := inherited Insert(Sender);
+  except
+    on E: Exception do
+    begin
+      if IsInternalError(E) then
+        raise;
+      Result := RefusedOperation(E);
+    end;
+  end;
+end;
+
+function TRestController.Update(Sender: TObject): TValidate;
+begin
+  try
+    Result := inherited Update(Sender);
+  except
+    on E: Exception do
+    begin
+      if IsInternalError(E) then
+        raise;
+      Result := RefusedOperation(E);
+    end;
+  end;
+end;
+
+function TRestController.UpdatePartial(Sender: TObject;
+  const AFieldsToUpdate: TArray<string>): TValidate;
+begin
+  try
+    Result := inherited UpdatePartial(Sender, AFieldsToUpdate);
+  except
+    on E: Exception do
+    begin
+      if IsInternalError(E) then
+        raise;
+      Result := RefusedOperation(E);
+    end;
+  end;
+end;
+
+function TRestController.Delete(Sender: TObject): TValidate;
+begin
+  try
+    Result := inherited Delete(Sender);
+  except
+    on E: Exception do
+    begin
+      if IsInternalError(E) then
+        raise;
+      Result := RefusedOperation(E);
+    end;
+  end;
+end;
+
+class function TRestController.TryAcquireConnection(Res: THorseResponse;
+  const AContext: string; out AConnection: IConnection): Boolean;
+begin
+  AConnection := nil;
+  try
+    AConnection := TConnectionPool.GetInstance.AcquireConnection;
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      LogError(E, AContext);
+      Res.Status(THTTPStatus.InternalServerError).Send(SControllerInternalError);
+      Result := False;
+    end;
+  end;
+end;
 
 procedure TRestController.Get(Req: THorseRequest; Res: THorseResponse; Next: TProc);
 begin
@@ -116,9 +275,54 @@ begin
   try
     AAction();
   except
+    on E: EHorseCallbackInterrupted do
+      raise;
+    on E: EHorseException do
+      Res.Status(E.Status).Send(E.Error);
     on E: Exception do
-      Res.Send('Error: ' + E.Message).Status(THTTPStatus.InternalServerError);
+    begin
+      LogError(E, Self.ClassName);
+      Res.Status(THTTPStatus.InternalServerError).Send(SControllerInternalError);
+    end;
   end;
+end;
+
+function TRestController.TryFindVisibleProperty(AEntityClass: TClass; const AName: string;
+  out APropMeta: TPropertyMeta): Boolean;
+begin
+  Result := TMetaDataManager.Instance.TryFindProperty(AEntityClass, AName, APropMeta) and
+    TBridgeNeon.IsFieldSerialized(AEntityClass, APropMeta.RttiField);
+end;
+
+function TRestController.ReadPagination(AEntityClass: TClass; Req: THorseRequest;
+  Res: THorseResponse; out AParams: THorsePaginationParams): Boolean;
+var
+  LPropMeta: TPropertyMeta;
+begin
+  Result := False;
+  AParams := THorseCursorPagination.ParseParams(Req, 20); // Default 20
+
+  AParams.OrderBy := AParams.OrderBy.Trim;
+  if not AParams.OrderBy.IsEmpty then
+  begin
+    // The name is not echoed, for the same reasons as in AddQueryFilters.
+    if not TryFindVisibleProperty(AEntityClass, AParams.OrderBy, LPropMeta) then
+    begin
+      Res.Status(THTTPStatus.BadRequest).Send(SControllerUnknownOrder);
+      Exit;
+    end;
+
+    if not TBridgeResponseProtectionManager.CanAccessProperty(AEntityClass, LPropMeta.ColumnName) then
+    begin
+      Res.Status(THTTPStatus.Forbidden).Send('Forbidden order field: ' + AParams.OrderBy);
+      Exit;
+    end;
+
+    // The SQL generator only knows property names, and order_by accepts columns too.
+    AParams.OrderBy := LPropMeta.RttiField.Name.Substring(1);
+  end;
+
+  Result := True;
 end;
 
 function TRestController.AddQueryFilters(AEntityClass: TClass; Req: THorseRequest;
@@ -138,7 +342,7 @@ begin
       Continue;
 
     // The name is not echoed: it is untrusted and the response is not JSON.
-    if not TMetaDataManager.Instance.TryFindProperty(AEntityClass, LName, LPropMeta) then
+    if not TryFindVisibleProperty(AEntityClass, LName, LPropMeta) then
     begin
       Res.Status(THTTPStatus.BadRequest).Send('Unknown filter field');
       Exit;
@@ -217,7 +421,9 @@ begin
       LConn: IConnection;
       LCtrl: TRestController<T, TModel>;
     begin
-      LConn := TConnectionPool.GetInstance.AcquireConnection;
+      if not TRestController.TryAcquireConnection(Res, LCtrlClass.ClassName, LConn) then
+        Exit;
+
       LCtrl := nil;
       try
         LCtrl := LCtrlClass.Create(LConn) as TRestController<T, TModel>;
@@ -234,7 +440,9 @@ begin
       LConn: IConnection;
       LCtrl: TRestController<T, TModel>;
     begin
-      LConn := TConnectionPool.GetInstance.AcquireConnection;
+      if not TRestController.TryAcquireConnection(Res, LCtrlClass.ClassName, LConn) then
+        Exit;
+
       LCtrl := nil;
       try
         LCtrl := LCtrlClass.Create(LConn) as TRestController<T, TModel>;
@@ -251,7 +459,9 @@ begin
       LConn: IConnection;
       LCtrl: TRestController<T, TModel>;
     begin
-      LConn := TConnectionPool.GetInstance.AcquireConnection;
+      if not TRestController.TryAcquireConnection(Res, LCtrlClass.ClassName, LConn) then
+        Exit;
+
       LCtrl := nil;
       try
         LCtrl := LCtrlClass.Create(LConn) as TRestController<T, TModel>;
@@ -268,7 +478,9 @@ begin
       LConn: IConnection;
       LCtrl: TRestController<T, TModel>;
     begin
-      LConn := TConnectionPool.GetInstance.AcquireConnection;
+      if not TRestController.TryAcquireConnection(Res, LCtrlClass.ClassName, LConn) then
+        Exit;
+
       LCtrl := nil;
       try
         LCtrl := LCtrlClass.Create(LConn) as TRestController<T, TModel>;
@@ -285,7 +497,9 @@ begin
       LConn: IConnection;
       LCtrl: TRestController<T, TModel>;
     begin
-      LConn := TConnectionPool.GetInstance.AcquireConnection;
+      if not TRestController.TryAcquireConnection(Res, LCtrlClass.ClassName, LConn) then
+        Exit;
+
       LCtrl := nil;
       try
         LCtrl := LCtrlClass.Create(LConn) as TRestController<T, TModel>;
@@ -302,7 +516,9 @@ begin
       LConn: IConnection;
       LCtrl: TRestController<T, TModel>;
     begin
-      LConn := TConnectionPool.GetInstance.AcquireConnection;
+      if not TRestController.TryAcquireConnection(Res, LCtrlClass.ClassName, LConn) then
+        Exit;
+
       LCtrl := nil;
       try
         LCtrl := LCtrlClass.Create(LConn) as TRestController<T, TModel>;
@@ -319,7 +535,9 @@ begin
       LConn: IConnection;
       LCtrl: TRestController<T, TModel>;
     begin
-      LConn := TConnectionPool.GetInstance.AcquireConnection;
+      if not TRestController.TryAcquireConnection(Res, LCtrlClass.ClassName, LConn) then
+        Exit;
+
       LCtrl := nil;
       try
         LCtrl := LCtrlClass.Create(LConn) as TRestController<T, TModel>;
@@ -377,15 +595,15 @@ begin
         if not Self.AddQueryFilters(T, Req, Res, LCriteria) then
           Exit;
 
-        LParams := THorseCursorPagination.ParseParams(Req, 20); // Default 20
-        if (not LParams.OrderBy.Trim.IsEmpty) and
-           (not TBridgeResponseProtectionManager.CanAccessProperty(T, LParams.OrderBy)) then
+        if not Self.ReadPagination(T, Req, Res, LParams) then
+          Exit;
+
+        if not THorseCursorPagination.TryDecodeCursor<T>(LParams.CursorStr,
+             LParams.GetOrderByItems, LLastItem) then
         begin
-          Res.Status(THTTPStatus.Forbidden).Send('Forbidden order field: ' + LParams.OrderBy);
+          Res.Status(THTTPStatus.BadRequest).Send(SControllerInvalidCursor);
           Exit;
         end;
-
-        LLastItem := THorseCursorPagination.DecodeCursor<T>(LParams.CursorStr);
 
         // Request one extra item to check if there are more pages
         if Self.LoadNext<T>(LList, TObject(LLastItem), LParams.PageSize + 1, LParams.GetOrderByItems, LCriteria) then
@@ -421,15 +639,15 @@ begin
         if not Self.AddQueryFilters(T, Req, Res, LCriteria) then
           Exit;
 
-        LParams := THorseCursorPagination.ParseParams(Req, 20); // Default 20
-        if (not LParams.OrderBy.Trim.IsEmpty) and
-           (not TBridgeResponseProtectionManager.CanAccessProperty(T, LParams.OrderBy)) then
+        if not Self.ReadPagination(T, Req, Res, LParams) then
+          Exit;
+
+        if not THorseCursorPagination.TryDecodeCursor<T>(LParams.CursorStr,
+             LParams.GetOrderByItems, LLastItem) then
         begin
-          Res.Status(THTTPStatus.Forbidden).Send('Forbidden order field: ' + LParams.OrderBy);
+          Res.Status(THTTPStatus.BadRequest).Send(SControllerInvalidCursor);
           Exit;
         end;
-
-        LLastItem := THorseCursorPagination.DecodeCursor<T>(LParams.CursorStr);
 
         // Request one extra item to check if there are more pages
         if Self.LoadNext<T>(LList, TObject(LLastItem), LParams.PageSize + 1, LParams.GetOrderByItems, LCriteria) then

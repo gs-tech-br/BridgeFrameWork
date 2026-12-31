@@ -45,13 +45,13 @@ var
   LTableName: string;
 begin
   if not Assigned(AObject) then
-    raise Exception.Create('Object cannot be null');
+    raise EBridgeConnectionError.Create('Object cannot be null');
 
   LTableName := GetQuotedTableName(AObject, AMetaDataGenerator);
   LScript := AMetaDataGenerator.GenerateInsertScript(AObject);
 
   if LScript.Fields.IsEmpty or (Length(LScript.ParamValues) = 0) then
-    raise Exception.Create('Could not generate insert script for ' + AObject.ClassName);
+    raise EBridgeConnectionError.Create('Could not generate insert script for ' + AObject.ClassName);
 
   Result.SQL := Format(LInsert, [LTableName, LScript.Fields, LScript.Params]);
   Result.Params := LScript.ParamValues;
@@ -66,16 +66,16 @@ var
   I: Integer;
 begin
   if not Assigned(AObject) then
-    raise Exception.Create('Object cannot be null');
+    raise EBridgeConnectionError.Create('Object cannot be null');
 
   LTableName := GetQuotedTableName(AObject, AMetaDataGenerator);
   LScript := AMetaDataGenerator.GenerateUpdateScript(AObject);
 
   if LScript.Structure.IsEmpty then
-    raise Exception.Create('Could not generate update script for ' + AObject.ClassName);
+    raise EBridgeConnectionError.Create('Could not generate update script for ' + AObject.ClassName);
 
   if LScript.WhereClause.IsEmpty then
-    raise Exception.Create('Primary key not found for ' + AObject.ClassName);
+    raise EBridgeConnectionError.Create('Primary key not found for ' + AObject.ClassName);
 
   Result.SQL := Format(LUpdate, [LTableName, LScript.Structure, LScript.WhereClause]);
   
@@ -108,8 +108,10 @@ var
   LFieldName: string;
 begin
   if not Assigned(AObject) then
-    raise Exception.Create('Object cannot be null');
+    raise EBridgeConnectionError.Create('Object cannot be null');
 
+  // This error and the two about AFieldsToUpdate below stay plain exceptions: they
+  // refuse the field list of a PATCH, and the client must receive the text.
   if Length(AFieldsToUpdate) = 0 then
     raise Exception.Create('At least one field must be specified for partial update');
 
@@ -176,7 +178,7 @@ begin
 
   // Generate WHERE clause with primary key
   if not Assigned(LMetaData.PrimaryKeyField) then
-    raise Exception.Create('Primary key not found for ' + AObject.ClassName);
+    raise EBridgeConnectionError.Create('Primary key not found for ' + AObject.ClassName);
 
   LColumnName := LMetaData.PrimaryKeyColumn;
   LPKValue := TFastField.GetAsVariant(AObject, LMetaData.PrimaryKeyOffset, LMetaData.PrimaryKeyTypeKind);
@@ -218,13 +220,13 @@ var
   LTableName: string;
 begin
   if not Assigned(AObject) then
-    raise Exception.Create('Object cannot be null');
+    raise EBridgeConnectionError.Create('Object cannot be null');
 
   LTableName := GetQuotedTableName(AObject, AMetaDataGenerator);
   LScript := AMetaDataGenerator.GenerateDeleteScript(AObject);
 
   if LScript.WhereClause.IsEmpty then
-    raise Exception.Create('Primary key not found for ' + AObject.ClassName);
+    raise EBridgeConnectionError.Create('Primary key not found for ' + AObject.ClassName);
 
   Result.SQL := Format(LDelete, [LTableName, LScript.WhereClause]);
   Result.Params := LScript.WhereParamValues;

@@ -2,7 +2,16 @@ unit Bridge.MetaData.Consts;
 
 interface
 
+uses
+  System.SysUtils;
+
 type
+  /// <summary>
+  /// Entity mapping errors. The message names classes and columns, so
+  /// TRestController logs it and hides it from the client.
+  /// </summary>
+  EBridgeMetaDataError = class(Exception);
+
   TMetaDataConsts = class
   public
     const

@@ -42,7 +42,8 @@ type
 implementation
 
 uses
-  System.SysUtils;
+  System.SysUtils,
+  Bridge.Connection.Types;
 
 { TConnectionFactory }
 
@@ -95,7 +96,7 @@ begin
     Result := LConnectionClass.Create(LCredentials, nil, nil); 
   end
   else
-    raise Exception.CreateFmt('No connection registered for database type: %d', [Ord(LDbType)]);
+    raise EBridgeConnectionError.CreateFmt('No connection registered for database type: %d', [Ord(LDbType)]);
 end;
 
 end.

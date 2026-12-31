@@ -74,6 +74,8 @@
         <DCCReference Include="..\Common\Bridge.Tests.HttpServer.pas"/>
         <DCCReference Include="Bridge.Tests.RestPut.pas"/>
         <DCCReference Include="Bridge.Tests.RestFilters.pas"/>
+        <DCCReference Include="Bridge.Tests.RestPagination.pas"/>
+        <DCCReference Include="Bridge.Tests.RestErrors.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

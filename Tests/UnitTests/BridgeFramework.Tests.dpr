@@ -14,7 +14,9 @@ uses
   Tests.Shared in '..\ManualValidation\Tests.Shared.pas',
   Bridge.Tests.HttpServer in '..\Common\Bridge.Tests.HttpServer.pas',
   Bridge.Tests.RestPut in 'Bridge.Tests.RestPut.pas',
-  Bridge.Tests.RestFilters in 'Bridge.Tests.RestFilters.pas';
+  Bridge.Tests.RestFilters in 'Bridge.Tests.RestFilters.pas',
+  Bridge.Tests.RestPagination in 'Bridge.Tests.RestPagination.pas',
+  Bridge.Tests.RestErrors in 'Bridge.Tests.RestErrors.pas';
 
 {$R *.res}
 

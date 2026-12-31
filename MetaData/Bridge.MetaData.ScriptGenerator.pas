@@ -117,7 +117,7 @@ begin
   SetLength(Result.ParamValues, 0);
 
   if not Assigned(AObject) then
-    raise Exception.Create(TMetaDataConsts.NULL_OBJECT);
+    raise EBridgeMetaDataError.Create(TMetaDataConsts.NULL_OBJECT);
 
   LMetaData := FMetaDataManager.GetMetaData(AObject);
 
@@ -244,7 +244,7 @@ begin
   SetLength(Result.WhereParamValues, 0);
 
   if not Assigned(AObject) then
-    raise Exception.Create(TMetaDataConsts.NULL_OBJECT);
+    raise EBridgeMetaDataError.Create(TMetaDataConsts.NULL_OBJECT);
 
   LMetaData := FMetaDataManager.GetMetaData(AObject);
   LParamIndex := 0;
@@ -299,7 +299,7 @@ var
   LWhereResult: TWhereClauseResult;
 begin
   if not Assigned(AObject) then
-    raise Exception.Create(TMetaDataConsts.NULL_OBJECT);
+    raise EBridgeMetaDataError.Create(TMetaDataConsts.NULL_OBJECT);
 
   LMetaData := FMetaDataManager.GetMetaData(AObject);
   LWhereResult := GenerateWhereClause(AObject, LMetaData);
@@ -430,7 +430,7 @@ begin
   SetLength(Result.ParamValues, 0);
   
   if not Assigned(AClass) then
-    raise Exception.Create('AClass cannot be nil');
+    raise EBridgeMetaDataError.Create('AClass cannot be nil');
     
   LMetaData := FMetaDataManager.GetMetaData(AClass);
   LTableName := LMetaData.TableName;
@@ -497,7 +497,7 @@ begin
     begin
       // Fallback: use PK if no order specified
       if not Assigned(LMetaData.PrimaryKeyField) then
-        raise Exception.Create('Cannot paginate without ORDER BY or Primary Key');
+        raise EBridgeMetaDataError.Create('Cannot paginate without ORDER BY or Primary Key');
         
       LColumnName := LMetaData.PrimaryKeyColumn;
       LValue := TFastField.GetAsVariant(ALastItem, LMetaData.PrimaryKeyOffset, LMetaData.PrimaryKeyTypeKind);
@@ -528,7 +528,7 @@ begin
         end;
         
         if not Assigned(LPropMeta.RttiField) then
-          raise Exception.CreateFmt('Property %s not found in %s', [LOrderBy[I].PropertyName, AClass.ClassName]);
+          raise EBridgeMetaDataError.CreateFmt('Property %s not found in %s', [LOrderBy[I].PropertyName, AClass.ClassName]);
           
         LColumnName := LPropMeta.ColumnName;
         
@@ -683,7 +683,7 @@ begin
   SetLength(Result.ParamValues, 0);
 
   if not Assigned(AClass) then
-    raise Exception.Create('AClass cannot be nil');
+    raise EBridgeMetaDataError.Create('AClass cannot be nil');
 
   LMetaData := FMetaDataManager.GetMetaData(AClass);
   LTableName := LMetaData.TableName;

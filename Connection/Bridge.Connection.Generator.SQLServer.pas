@@ -42,7 +42,7 @@ begin
   if TMetaDataManager.Instance.IsAutoIncrement(AObject) then
   begin
     if not Assigned(LMetaData.PrimaryKeyField) then
-      raise Exception.CreateFmt('A classe %s does not have a primary key defined ([Id]).', [AObject.ClassName]);
+      raise EBridgeConnectionError.CreateFmt('A classe %s does not have a primary key defined ([Id]).', [AObject.ClassName]);
       
     LTableName := GetQuotedTableName(AObject, AMetaDataGenerator);
     LScript := AMetaDataGenerator.GenerateInsertScript(AObject);

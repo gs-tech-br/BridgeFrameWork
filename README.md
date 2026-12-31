@@ -330,9 +330,25 @@ O PUT grava o registro inteiro: campos omitidos no corpo ficam vazios ou zerados
 |---|---|
 | Propriedade mapeada na entidade | 200, lista filtrada |
 | Nome que nao esta mapeado, mesmo que a coluna exista na tabela | 400 |
+| Propriedade que `[JsonIgnore]` tira da resposta | 400 |
 | Campo com `[ProtectedField]` sem o privilegio | 403 |
 
+Um campo com `[JsonIgnore(False, True)]` aparece na resposta, entao continua valendo como filtro e como ordenacao.
+
 Ao sobrescrever `GetAll`, use `AddQueryFilters` para montar os filtros. Nunca passe um nome vindo da requisicao para `ResolveColumnName`: ele devolve nomes desconhecidos sem alteracao, e o resultado vai direto para o SQL.
+
+**Erros:** a mensagem interna de uma excecao nunca vai para o cliente.
+
+| Situacao | Resposta |
+|---|---|
+| Validacao da entidade, `allowsInsert`, `allowsUpdate` ou `allowsDelete` recusou | 400 com a mensagem |
+| `Exception` levantada por um hook, como `BeforeInsert` ou `SetDefaultFields` | 400 com a mensagem |
+| PATCH sem campos, com campo inexistente ou com campo de chave | 400 com a mensagem |
+| Erro do banco, de transacao ou do framework durante a gravacao | 400 com `The operation could not be completed` |
+| `EHorseException` dentro de `SafeExecute` | status e texto da excecao |
+| Qualquer outra excecao, inclusive falha ao abrir a conexao | 500 com `Internal Server Error` |
+
+O detalhe dos erros internos vai para o log: registre um `ILogProvider` com `TLogManager.GetInstance.SetLogProvider`. Sem um provider habilitado, um aplicativo de console escreve o detalhe em `stderr`; nos demais ele se perde. Como o texto de uma `Exception` comum levantada em um hook chega ao cliente, nao coloque detalhes internos nela. Para mudar essa regra, sobrescreva `FailureMessage`.
 
 ### 6. Paginacao por Cursor Nativamente no Banco (Novo)
 
@@ -346,7 +362,23 @@ Ao usar `TRestController.RegisterRoutes`, a rota paginada `/paged` e injetada au
 2. Proxima pagina: repasse o token retornado na propriedade `next_cursor`.
    `GET /categorias/paged?page_size=5&cursor=<TOKEN_BASE64>`
 
-Opcionalmente e possivel alterar a ordenacao via `order_by=NOME_PROPRIEDADE` e `order_desc=true`.
+Opcionalmente e possivel alterar a ordenacao via `order_by=NOME_PROPRIEDADE` e `order_desc=true`. O nome da coluna tambem e aceito.
+
+**Regras dos parametros** (valem para `/categorias` e `/categorias/paged`):
+
+| Situacao | Resposta |
+|---|---|
+| `page_size` ausente, nao numerico, zero ou negativo | 200, usa 20 |
+| `page_size` acima do maximo | 200, usa o maximo |
+| `order_by` nao mapeado ou retirado da resposta por `[JsonIgnore]` | 400 |
+| `order_by` com `[ProtectedField]` sem o privilegio | 403 |
+| `cursor` malformado, sem os campos da ordenacao ou da chave, ou com valor de outro tipo | 400 |
+
+O maximo padrao e 1000. Para mudar, atribua `THorseCursorPagination.MaxPageSize` uma vez, ao iniciar o servidor. A resposta de `/paged` informa em `page_size` o tamanho usado.
+
+O cursor vale para a ordenacao em que foi gerado: ao mudar `order_by`, recomece da primeira pagina. Campos a mais no cursor sao ignorados e nao chegam ao SQL.
+
+Ao sobrescrever `GetAll`, leia os parametros com `ReadPagination` e o cursor com `THorseCursorPagination.TryDecodeCursor`. `DecodeCursor` continua disponivel, mas trata um cursor invalido como primeira pagina.
 
 **Envelope de Resposta JSON:**
 ```json

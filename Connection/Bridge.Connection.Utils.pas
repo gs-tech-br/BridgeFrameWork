@@ -114,7 +114,7 @@ var
   LParamType: TFieldType;
 begin
   if not Assigned(AList) then
-    raise Exception.Create('List cannot be null');
+    raise EBridgeConnectionError.Create('List cannot be null');
 
   // Hard cast to TList<TObject> for performance (layout compatibility for reference types)
   LGenericList := TList<TObject>(AList);
@@ -168,7 +168,7 @@ begin
     end;
 
     if LFields.IsEmpty then
-      raise Exception.CreateFmt('No mappable columns found for %s', [AClassType.ClassName]);
+      raise EBridgeConnectionError.CreateFmt('No mappable columns found for %s', [AClassType.ClassName]);
 
     LQuery := TFDQuery.Create(nil);
     try
@@ -239,7 +239,7 @@ var
   LParamTypes: TList<TFieldType>;
   LParamType: TFieldType;
 begin
-  if not Assigned(AList) then raise Exception.Create('List cannot be null');
+  if not Assigned(AList) then raise EBridgeConnectionError.Create('List cannot be null');
 
   // Hard cast to TList<TObject> for performance
   LGenericList := TList<TObject>(AList);
@@ -254,7 +254,7 @@ begin
   LLogManager := TLogManager.GetInstance;
 
   if not Assigned(LMetaData.PrimaryKeyField) then
-    raise Exception.Create('Primary key required for batch update');
+    raise EBridgeConnectionError.Create('Primary key required for batch update');
 
   LSetClause := '';
   LMappedProperties := TList<TPropertyMeta>.Create;
@@ -350,7 +350,7 @@ var
   LGenericList: TList<TObject>;
   LCachedPKParam: TFDParam;
 begin
-  if not Assigned(AList) then raise Exception.Create('List cannot be null');
+  if not Assigned(AList) then raise EBridgeConnectionError.Create('List cannot be null');
   
   // Hard cast to TList<TObject> for performance
   LGenericList := TList<TObject>(AList);
@@ -365,7 +365,7 @@ begin
   LLogManager := TLogManager.GetInstance;
 
   if not Assigned(LMetaData.PrimaryKeyField) then
-    raise Exception.Create('Primary key required for batch delete');
+    raise EBridgeConnectionError.Create('Primary key required for batch delete');
 
   LQuery := TFDQuery.Create(nil);
   try
