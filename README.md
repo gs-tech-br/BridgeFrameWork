@@ -397,6 +397,23 @@ Ao sobrescrever `GetAll`, leia os parametros com `ReadPagination` e o cursor com
 
 ---
 
+## Testes
+
+O projeto `Tests/UnitTests/BridgeFramework.Tests.dproj` reune os testes DUnitX. As units abaixo cobrem o nucleo sem rede e sem consultar um banco:
+
+| Unit | O que verifica |
+|---|---|
+| `Bridge.Tests.MetaData` | Atributos, chaves, busca por propriedade e coluna, cache, soft delete e `EBridgeMetaDataError` |
+| `Bridge.Tests.SqlGenerator` | Texto e parametros de INSERT, UPDATE, PATCH, DELETE, criterios e cursor |
+| `Bridge.Tests.Validation` | Campos obrigatorios, tamanhos e faixas |
+| `Bridge.Tests.RttiHelper` | Construtores, propriedades e interfaces por RTTI |
+| `Bridge.Tests.Json` | Tipos, nulos, `[JsonIgnore]`, `[ProtectedField]` e relacionamentos |
+| `Bridge.Tests.ColumnTypes` | Tipos de coluna, `Variant` e `[NullIfZero]` |
+
+As units `Bridge.Tests.Rest*` testam a API por HTTP, com SQLite em memoria.
+
+---
+
 ## \\u1F91D Contribuicao
 
 Contribuicoes sao bem-vindas!

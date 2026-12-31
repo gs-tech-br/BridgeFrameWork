@@ -16,7 +16,12 @@ uses
   Bridge.Tests.RestPut in 'Bridge.Tests.RestPut.pas',
   Bridge.Tests.RestFilters in 'Bridge.Tests.RestFilters.pas',
   Bridge.Tests.RestPagination in 'Bridge.Tests.RestPagination.pas',
-  Bridge.Tests.RestErrors in 'Bridge.Tests.RestErrors.pas';
+  Bridge.Tests.RestErrors in 'Bridge.Tests.RestErrors.pas',
+  Bridge.Tests.MetaData in 'Bridge.Tests.MetaData.pas',
+  Bridge.Tests.SqlGenerator in 'Bridge.Tests.SqlGenerator.pas',
+  Bridge.Tests.Validation in 'Bridge.Tests.Validation.pas',
+  Bridge.Tests.RttiHelper in 'Bridge.Tests.RttiHelper.pas',
+  Bridge.Tests.Json in 'Bridge.Tests.Json.pas';
 
 {$R *.res}
 

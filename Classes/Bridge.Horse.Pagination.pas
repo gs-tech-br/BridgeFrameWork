@@ -5,6 +5,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Rtti,
   System.JSON,
   System.Generics.Collections,
   System.NetEncoding,
