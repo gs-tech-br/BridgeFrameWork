@@ -482,7 +482,6 @@ As units abaixo executam SQL em SQLite, em memoria ou em arquivo temporario, sem
 | `Bridge.Tests.Relations` | `TLazy`, `[BelongsTo]`, `[HasMany]` e registro de controllers |
 | `Bridge.Tests.ResponseProtection` | Cache de privilegios, acesso aos campos, cursor e o resolvedor que le as tabelas `BRIDGE_*` |
 | `Bridge.Tests.Pool` | Pool, fabrica, conexao unica e o tempo de vida da conexao, com varias threads |
-| `Bridge.Tests.Persistence` (cursor por data) | Todas as paginas, em ordem crescente e decrescente, com `TDateTime` na ordenacao |
 | `Bridge.Tests.Async` | Resultado, erro, thread de cada callback e liberacao de objetos e do controller no `TAsyncController` |
 | `Bridge.Tests.Concurrency` | Metadados, registro, RTTI, JSON, privilegios e log usados por varias threads, e crescimento de memoria, inclusive em falhas |
 
@@ -526,6 +525,7 @@ Os testes marcados com `[Ignore]` descrevem defeitos conhecidos cuja correcao mu
 *   Lotes, paginacao por cursor e Query Builder enviam texto como Unicode, como as gravacoes individuais. Antes, um caractere fora da pagina de codigo do Windows virava `?`.
 *   PostgreSQL: `Currency` e enviado como `NUMERIC`, e nao mais como `MONEY`. Antes, o filtro e a paginacao por uma coluna `NUMERIC` falhavam, e a gravacao guardava so duas casas decimais.
 *   PostgreSQL: um criterio com texto sobre uma coluna de outro tipo (Boolean, data ou valor) e recusado pelo servidor, exceto no `IN`. Informe o valor no tipo da coluna.
+*   A paginacao por cursor compara `TDateTime` como data. Antes ia como numero: o PostgreSQL recusava, e o SQLite repetia ou pulava paginas.
 *   Os lotes nao aceitam tabela com esquema no nome em nenhum banco.
 
 ### Conexoes e concorrencia

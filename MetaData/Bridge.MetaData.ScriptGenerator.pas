@@ -124,6 +124,18 @@ begin
 end;
 
 /// <summary>
+/// Value of the last item to compare with the column: a TDateTime goes as a date, as it was
+/// written. A [NullIfZero] zero remains zero, since nothing compares with NULL.
+/// </summary>
+function CursorValue(AItem: TObject; const AMeta: TPropertyMeta): Variant;
+begin
+  if AMeta.NullIfZero then
+    Result := TDataMapper.PropertyValue(AItem, AMeta)
+  else
+    Result := TDataMapper.ColumnValue(AItem, AMeta);
+end;
+
+/// <summary>
 /// Limits the SELECT in the syntax of the connection.
 /// </summary>
 function TMetaDataScriptGenerator.LimitSelect(const ASQL: string; ALimit: Integer): string;
@@ -597,7 +609,7 @@ begin
         if Assigned(LMetaData.PrimaryKeyField) and (LPropMeta.RttiField = LMetaData.PrimaryKeyField) then
           LValue := TFastField.GetAsVariant(ALastItem, LMetaData.PrimaryKeyOffset, LMetaData.PrimaryKeyTypeKind)
         else
-          LValue := TDataMapper.PropertyValue(ALastItem, LPropMeta);
+          LValue := CursorValue(ALastItem, LPropMeta);
         
         // Build sub-condition for this level
         LSubCondition := '';
@@ -633,7 +645,7 @@ begin
           begin
             LParamList[High(LParamList)] := TParamValue.Create(
               LParamName, 
-              TDataMapper.PropertyValue(ALastItem, LPreviousMeta),
+              CursorValue(ALastItem, LPreviousMeta),
               LPreviousMeta.TypeKind);
           end;
           
