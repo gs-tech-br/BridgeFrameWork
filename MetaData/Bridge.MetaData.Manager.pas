@@ -301,6 +301,7 @@ var
   LProtectedAttr: ProtectedFieldAttribute;
   LProperty: TRttiProperty;
   LPropName: string;
+  LType: TRttiType;
 begin
   Result := False;
   AProtectedMeta := Default(TProtectedFieldMeta);
@@ -316,11 +317,16 @@ begin
   end;
 
   LPropName := AField.Name.Substring(1);
-  if not Assigned(LProtectedAttr) then
+  // A subclass that declares the property again keeps the protection of the nearest
+  // ancestor, unless it has its own.
+  LType := AType;
+  while Assigned(LType) and not Assigned(LProtectedAttr) do
   begin
-    LProperty := AType.GetProperty(LPropName);
-    if Assigned(LProperty) then
+    for LProperty in LType.GetDeclaredProperties do
     begin
+      if not SameText(LProperty.Name, LPropName) then
+        Continue;
+
       for LAttribute in LProperty.GetAttributes do
       begin
         if LAttribute is ProtectedFieldAttribute then
@@ -330,6 +336,7 @@ begin
         end;
       end;
     end;
+    LType := LType.BaseType;
   end;
 
   if not Assigned(LProtectedAttr) then

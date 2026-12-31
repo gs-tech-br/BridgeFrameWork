@@ -21,7 +21,8 @@ uses
   Bridge.Tests.SqlGenerator in 'Bridge.Tests.SqlGenerator.pas',
   Bridge.Tests.Validation in 'Bridge.Tests.Validation.pas',
   Bridge.Tests.RttiHelper in 'Bridge.Tests.RttiHelper.pas',
-  Bridge.Tests.Json in 'Bridge.Tests.Json.pas';
+  Bridge.Tests.Json in 'Bridge.Tests.Json.pas',
+  Bridge.Tests.SafeSql in 'Bridge.Tests.SafeSql.pas';
 
 {$R *.res}
 

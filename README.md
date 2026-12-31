@@ -144,6 +144,12 @@ Para uma FK que aceita NULL, use `Integer` (ou `Int64`) com `[NullIfZero]`: o OR
 
 Reserve `Variant` para valores em que o zero e valido e diferente de NULL, como um custo desconhecido.
 
+#### Entidade sem `[Id]`
+`Update`, `UpdatePartial` (PATCH), `Delete`, soft delete, `Restore` e os metodos em lote exigem `[Id]` e levantam `EBridgeConnectionError` sem ele, mesmo que a classe tenha `[CompositeKey]`. Antes, com `[CompositeKey]` e sem `[Id]`, UPDATE e DELETE filtravam so pela empresa e atingiam todas as linhas dela. A leitura e o `InsertBatch` nao precisam de `[Id]`; o `Insert` individual continua exigindo.
+
+#### Subclasse de entidade
+Uma subclasse sem `[Entity]` proprio segue as regras de JSON da classe pai, inclusive em listas e relacionamentos: `[JsonIgnore]`, `[Ignore]` e `[ProtectedField]` herdados valem, e o JSON tem so as colunas mapeadas e os relacionamentos. Antes ela era tratada como classe comum e todos os campos apareciam. Se a subclasse declarar a propriedade de novo, a protecao do pai continua; para muda-la, ponha outro `[JsonIgnore]` ou `[ProtectedField]` na nova declaracao. O nome da tabela nao e herdado: para gravar ou ler a subclasse no banco, repita o `[Entity]`.
+
 ### 2. Usando o Controller
 Utilize o `TController` para manipular seus dados:
 
@@ -171,6 +177,30 @@ begin
     LController.Free;
   end;
 end;
+```
+
+#### Criterio `IN`
+Cada valor do `IN` vira um parametro do SQL. Prefira um array:
+
+```delphi
+LCriteria.Add(TCriterion.Create('ID', coIN, VarArrayOf([1, 2, 3])));
+LCriteria.Add(TCriterion.Create('NOME', coIN, VarArrayOf(['Silva, Joao', 'Maria'])));
+```
+
+| Valor | Resultado |
+|---|---|
+| Array `Variant` | Um parametro por item, sem dividir nem tirar aspas do texto |
+| Valor unico que nao e texto | Um parametro |
+| Texto, como `1, 2` ou `'a, b', 'O''Brien'` | Dividido nas virgulas fora das aspas simples. Sem aspas, os espacos em volta saem; dentro delas, virgulas e espacos ficam, e `''` vale uma aspa |
+| Item em branco no texto, ou nulo no array | Ignorado. O texto vazio e `''` entre aspas, ou `''` no array |
+| Nenhum valor | A condicao vira `1 = 0`: nenhuma linha |
+| Aspa sem fechar, ou valor que nao cabe no tipo da coluna | `EBridgeConnectionError` |
+
+No Query Builder e na paginacao por cursor, o texto e convertido para o tipo da coluna mapeada (datas em ISO 8601). `Find`, `FindAll` e `LoadAll` nao conhecem os tipos: um numero sem aspas vai como numero, e o resto vai como texto. Neles, para datas, passe `TDateTime` em um array.
+
+**Mudanca de comportamento:** o texto do `IN` nao e mais SQL. Subconsultas, funcoes e nomes de coluna dentro dele viram valores; para isso, escreva a consulta com `CreateDataSet`. O limite de parametros do banco passa a valer para a lista (por exemplo, 2100 no SQL Server).
+
+Os nomes de coluna e o operador do criterio continuam indo direto para o SQL: nunca os receba do usuario sem validar com `TryFindProperty`.
 
 ### 3. Mapeamento Hibrido (SQL Customizado + ORM)
 Para cenarios complexos onde voce precisa de SQL puro, mas quer trabalhar com objetos:
@@ -205,7 +235,6 @@ begin
     LQuery.Free;
   end;
 end;
-```
 ```
 
 ### 4. Operacoes Assincronas (Novo)
@@ -411,10 +440,10 @@ O projeto `Tests/UnitTests/BridgeFramework.Tests.dproj` reune os testes DUnitX. 
 | `Bridge.Tests.SqlGenerator` | Texto e parametros de INSERT, UPDATE, PATCH, DELETE, criterios e cursor |
 | `Bridge.Tests.Validation` | Campos obrigatorios, tamanhos e faixas |
 | `Bridge.Tests.RttiHelper` | Construtores, propriedades e interfaces por RTTI |
-| `Bridge.Tests.Json` | Tipos, nulos, `[JsonIgnore]`, `[ProtectedField]` e relacionamentos |
+| `Bridge.Tests.Json` | Tipos, nulos, `[JsonIgnore]`, `[ProtectedField]`, subclasses de entidade e relacionamentos |
 | `Bridge.Tests.ColumnTypes` | Tipos de coluna, `Variant` e `[NullIfZero]` |
 
-As units `Bridge.Tests.Rest*` testam a API por HTTP, com SQLite em memoria.
+As units `Bridge.Tests.Rest*` testam a API por HTTP, com SQLite em memoria. `Bridge.Tests.SafeSql` executa o criterio `IN` e as gravacoes sem `[Id]` em SQLite, sem rede.
 
 ---
 

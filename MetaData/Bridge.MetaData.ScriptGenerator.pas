@@ -315,6 +315,10 @@ var
   LParamName: string;
   LParamIndex: Integer;
 begin
+  // [CompositeKey] alone is the company: the command would reach all of its rows.
+  if Assigned(AMetaData.CompositeKeyField) and not Assigned(AMetaData.PrimaryKeyField) then
+    raise EBridgeConnectionError.Create('Primary key not found for ' + AObject.ClassName);
+
   Result.Clause := '';
   SetLength(Result.ParamValues, 0);
   LParamIndex := 0;
@@ -426,6 +430,7 @@ var
   LCriterion: TCriterion;
   LOperator: string;
   LOrderBy: TArray<TOrderByItem>;
+  LInParams: TParamValues;
 begin
   Result.SQL := '';
   SetLength(Result.ParamValues, 0);
@@ -463,9 +468,10 @@ begin
       begin
          LWhereClause := LWhereClause + LCriterion.Column + ' ' + LOperator;
       end
-      else if LOperator = 'IN' then
+      else if SameText(LOperator, 'IN') then
       begin
-         LWhereClause := LWhereClause + LCriterion.Column + ' IN (' + VarToStr(LCriterion.Value) + ')';
+         LWhereClause := LWhereClause + BuildInCondition(LCriterion, LParamName, AClass, LInParams);
+         LParamList := LParamList + LInParams;
       end
       else if LOperator = 'BETWEEN' then
       begin
@@ -680,6 +686,7 @@ var
   J: Integer;
   LParamName: string;
   IsFirst: Boolean;
+  LInParams: TParamValues;
 begin
   Result.SQL := '';
   SetLength(Result.ParamValues, 0);
@@ -736,18 +743,8 @@ begin
               end
               else if SameText(Criterion.SQLOperator, 'IN') then
               begin
-                 // IN with single string value might mean "value in (1,2,3)" passed as string?
-                 // Or we might need to support array/list value?
-                 // For now, let's assume Value is a string containing comma separated values wrapped in parens?
-                 // Standard TFilterCondition used ocIN with Value.
-                 // If Value is string '1,2,3', we might inject it directly? Dangerous.
-                 // Better: If Value is Variant Array (VarArray)?
-                 // Let's assume for this refactoring that IN uses literal injection for now IF it's a string,
-                 // OR we handle it if we can iterate varArray.
-                 // Simplest safe approach:
-                 LWhereClause := LWhereClause + Criterion.Column + ' IN (' + VarToStr(Criterion.Value) + ')';
-                 // Note: This matches current TBaseConnection.Find behavior for ocIN:
-                 // "LConditions := LConditions + LParamName + ' ' + LOperator + ' (' + VarToStr(LFilter.Value) + ')'"
+                 LWhereClause := LWhereClause + BuildInCondition(Criterion, LParamName, AClass, LInParams);
+                 LParamList.AddRange(LInParams);
               end
               else if SameText(Criterion.SQLOperator, 'IS NULL') then
                  LWhereClause := LWhereClause + Criterion.Column + ' IS NULL'

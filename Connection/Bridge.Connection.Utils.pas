@@ -26,6 +26,20 @@ uses
   function GetLogicOperator(const AOperator: TLogicOperator): string;
   function FormatValue(const AValue: Variant; const AOperator: TComparisonOperator): string;
 
+  /// <summary>
+  /// Writes an IN criterion with one parameter per value (AParamName_1, AParamName_2...).
+  /// The value is a Variant array, a single value or a text separated by commas. In the
+  /// text, 'single quotes' keep commas and spaces, and '' inside them is one quote; blank
+  /// items are skipped. Nulls are skipped too, and without any value the condition is
+  /// 1 = 0, which no row meets.
+  /// Texts are converted to the type of the column when AClass maps it. For any other
+  /// column an unquoted number is a number and everything else is text.
+  /// </summary>
+  /// <param name="AClass">Entity of the query, or nil when only the table is known</param>
+  /// <param name="AParams">Parameters to bind, in the order of the SQL</param>
+  function BuildInCondition(const ACriterion: TCriterion; const AParamName: string;
+    AClass: TClass; out AParams: TParamValues): string;
+
 type
   /// <summary>
   /// Helper class for batch insert operations using prepared statements.
@@ -55,6 +69,9 @@ type
   end;
 
 implementation
+
+uses
+  System.DateUtils;
 
 /// <summary>
 /// Parameter type of a Variant property in a batch, taken from the first non-null
@@ -393,6 +410,265 @@ begin
 end;
 
 
+
+type
+  TInItem = record
+    Text: string;
+    Quoted: Boolean;
+  end;
+
+function InvalidInValue(const AColumn: string): EBridgeConnectionError;
+begin
+  Result := EBridgeConnectionError.CreateFmt('Invalid value in the IN list of column %s', [AColumn]);
+end;
+
+/// <summary>
+/// Splits the text of an IN criterion at the commas outside quotes.
+/// </summary>
+function SplitInText(const AText, AColumn: string): TArray<TInItem>;
+var
+  LItem: TInItem;
+  LIndex, LStart, LLength: Integer;
+  LClosed: Boolean;
+
+  procedure SkipBlanks;
+  begin
+    while (LIndex <= LLength) and (AText[LIndex] <= ' ') do
+      Inc(LIndex);
+  end;
+
+begin
+  Result := nil;
+  LLength := Length(AText);
+  LIndex := 1;
+  while LIndex <= LLength do
+  begin
+    SkipBlanks;
+    LItem.Text := '';
+    LItem.Quoted := (LIndex <= LLength) and (AText[LIndex] = '''');
+
+    if LItem.Quoted then
+    begin
+      LClosed := False;
+      Inc(LIndex);
+      while (LIndex <= LLength) and not LClosed do
+      begin
+        if AText[LIndex] <> '''' then
+          LItem.Text := LItem.Text + AText[LIndex]
+        else if (LIndex < LLength) and (AText[LIndex + 1] = '''') then
+        begin
+          LItem.Text := LItem.Text + '''';
+          Inc(LIndex);
+        end
+        else
+          LClosed := True;
+        Inc(LIndex);
+      end;
+      SkipBlanks;
+      if not LClosed or ((LIndex <= LLength) and (AText[LIndex] <> ',')) then
+        raise InvalidInValue(AColumn);
+    end
+    else
+    begin
+      LStart := LIndex;
+      while (LIndex <= LLength) and (AText[LIndex] <> ',') do
+        Inc(LIndex);
+      LItem.Text := Trim(Copy(AText, LStart, LIndex - LStart));
+    end;
+
+    if LItem.Quoted or (LItem.Text <> '') then
+      Result := Result + [LItem];
+    Inc(LIndex); // the comma
+  end;
+end;
+
+/// <summary>
+/// Reads a plain decimal number. The RTL functions also accept hexadecimal and
+/// exponents, which may be codes.
+/// </summary>
+function TryReadNumber(const AText: string; out AValue: Variant): Boolean;
+var
+  LDigits: string;
+  LChar: Char;
+  LInt64: Int64;
+  LInteger: Integer;
+  LDouble: Double;
+begin
+  LDigits := AText;
+  if LDigits.StartsWith('-') or LDigits.StartsWith('+') then
+    LDigits := LDigits.Substring(1);
+  if LDigits.IsEmpty or LDigits.StartsWith('.') or LDigits.EndsWith('.') then
+    Exit(False);
+  for LChar in LDigits do
+    if not CharInSet(LChar, ['0'..'9', '.']) then
+      Exit(False);
+
+  if LDigits.Contains('.') then
+  begin
+    Result := TryStrToFloat(AText, LDouble, TFormatSettings.Invariant);
+    if Result then
+      AValue := LDouble;
+    Exit;
+  end;
+
+  Result := TryStrToInt64(AText, LInt64);
+  if not Result then
+    Exit;
+  if (LInt64 >= Low(Integer)) and (LInt64 <= High(Integer)) then
+  begin
+    LInteger := LInt64;
+    AValue := LInteger;
+  end
+  else
+    AValue := LInt64;
+end;
+
+/// <summary>
+/// Converts a text of an IN criterion to the type of the column. AMeta is empty when
+/// the column is not mapped: then a quoted text stays a text, as in SQL.
+/// </summary>
+function InTextToValue(const AText: string; AQuoted: Boolean; const AMeta: TPropertyMeta;
+  const AColumn: string): Variant;
+var
+  LText: string;
+  LNumber: Variant;
+  LDate: TDateTime;
+  LDouble: Double;
+  LCurrency: Currency;
+  LTypeInfo: PTypeInfo;
+begin
+  LText := Trim(AText);
+
+  case AMeta.TypeKind of
+    tkInteger, tkInt64:
+      begin
+        if not TryReadNumber(LText, LNumber) or not VarIsOrdinal(LNumber) then
+          raise InvalidInValue(AColumn);
+        Result := LNumber;
+      end;
+
+    tkFloat:
+      begin
+        LTypeInfo := AMeta.RttiField.FieldType.Handle;
+        if AMeta.IsCurrency then
+        begin
+          if not TryStrToCurr(LText, LCurrency, TFormatSettings.Invariant) then
+            raise InvalidInValue(AColumn);
+          Result := LCurrency;
+        end
+        else if LTypeInfo = TypeInfo(TTime) then
+        begin
+          if not TryStrToTime(LText, LDate, TFormatSettings.Invariant) then
+            raise InvalidInValue(AColumn);
+          Result := VarFromDateTime(LDate);
+        end
+        else if (LTypeInfo = TypeInfo(TDateTime)) or (LTypeInfo = TypeInfo(TDate)) then
+        begin
+          // SQL writes a space where ISO 8601 has the T.
+          if (Length(LText) > 11) and (LText[11] = ' ') then
+            LText[11] := 'T';
+          if not TryISO8601ToDate(LText, LDate, True) then
+            raise InvalidInValue(AColumn);
+          Result := VarFromDateTime(LDate);
+        end
+        else
+        begin
+          if not TryStrToFloat(LText, LDouble, TFormatSettings.Invariant) then
+            raise InvalidInValue(AColumn);
+          Result := LDouble;
+        end;
+      end;
+
+    tkEnumeration: // Boolean, the only enumeration that is a column
+      if SameText(LText, 'true') or (LText = '1') then
+        Result := True
+      else if SameText(LText, 'false') or (LText = '0') then
+        Result := False
+      else
+        raise InvalidInValue(AColumn);
+
+    tkUString:
+      Result := AText;
+  else
+    if AQuoted or not TryReadNumber(LText, Result) then
+      Result := AText;
+  end;
+end;
+
+function BuildInCondition(const ACriterion: TCriterion; const AParamName: string;
+  AClass: TClass; out AParams: TParamValues): string;
+var
+  LMeta: TPropertyMeta;
+  LCandidate: TPropertyMeta;
+  LItem: TInItem;
+  LNames: string;
+  LParams: TParamValues;
+  I: Integer;
+
+  procedure AddValue(const AValue: Variant);
+  var
+    LName: string;
+    LTypeKind: TTypeKind;
+  begin
+    LTypeKind := tkUnknown;
+    if VarIsStr(AValue) then
+      LTypeKind := tkUString;
+    LName := AParamName + '_' + IntToStr(Length(LParams) + 1);
+    LParams := LParams + [TParamValue.Create(LName, AValue, LTypeKind)];
+    if LNames <> '' then
+      LNames := LNames + ', ';
+    LNames := LNames + ':' + LName;
+  end;
+
+  // A value that did not come from a text separated by commas.
+  procedure AddTypedValue(const AValue: Variant);
+  begin
+    if VarIsNull(AValue) or VarIsEmpty(AValue) then
+      Exit;
+    if VarIsArray(AValue) then
+      raise InvalidInValue(ACriterion.Column);
+
+    if VarIsStr(AValue) then
+      AddValue(InTextToValue(VarToStr(AValue), True, LMeta, ACriterion.Column))
+    else if (LMeta.TypeKind = tkUString) and VarIsOrdinal(AValue) and not VarIsType(AValue, varBoolean) then
+      AddValue(VarToStr(AValue))
+    else
+      AddValue(AValue);
+  end;
+
+begin
+  LNames := '';
+  LParams := nil;
+  LMeta := Default(TPropertyMeta);
+  if Assigned(AClass) then
+    for LCandidate in TMetaDataManager.Instance.GetMetaData(AClass).AllProperties do
+      if SameText(LCandidate.ColumnName, ACriterion.Column) then
+      begin
+        LMeta := LCandidate;
+        Break;
+      end;
+
+  if VarIsArray(ACriterion.Value) then
+  begin
+    if VarArrayDimCount(ACriterion.Value) <> 1 then
+      raise InvalidInValue(ACriterion.Column);
+    for I := VarArrayLowBound(ACriterion.Value, 1) to VarArrayHighBound(ACriterion.Value, 1) do
+      AddTypedValue(ACriterion.Value[I]);
+  end
+  else if VarIsStr(ACriterion.Value) then
+  begin
+    for LItem in SplitInText(VarToStr(ACriterion.Value), ACriterion.Column) do
+      AddValue(InTextToValue(LItem.Text, LItem.Quoted, LMeta, ACriterion.Column));
+  end
+  else
+    AddTypedValue(ACriterion.Value);
+
+  AParams := LParams;
+  if LNames = '' then
+    Result := '1 = 0'
+  else
+    Result := ACriterion.Column + ' IN (' + LNames + ')';
+end;
 
 function GetComparisonOperator(const AOperator: TComparisonOperator): string;
 begin

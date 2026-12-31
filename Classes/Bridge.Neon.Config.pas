@@ -153,6 +153,10 @@ begin
   Result := BridgeTypeName(AType).Contains('TLazyList<');
 end;
 
+/// <summary>
+/// True when the class or one of its ancestors has [Entity]: a subclass inherits
+/// the fields, so it must follow their [JsonIgnore] and [ProtectedField] too.
+/// </summary>
 function BridgeIsEntityType(AType: PTypeInfo): Boolean;
 var
   LContext: TRttiContext;
@@ -169,10 +173,15 @@ begin
     if not Assigned(LType) or not LType.IsInstance then
       Exit;
 
-    for LAttr in LType.GetAttributes do
+    // RTTI does not return the attributes of the parent class.
+    while Assigned(LType) do
     begin
-      if LAttr is EntityAttribute then
-        Exit(True);
+      for LAttr in LType.GetAttributes do
+      begin
+        if LAttr is EntityAttribute then
+          Exit(True);
+      end;
+      LType := LType.BaseType;
     end;
   finally
     LContext.Free;
@@ -216,6 +225,8 @@ var
   LAttr: TCustomAttribute;
   LProp: TRttiProperty;
   LPropName: string;
+  LType: TRttiType;
+  LHasRule: Boolean;
 begin
   Result := False;
   if not Assigned(AField) then
@@ -230,15 +241,28 @@ begin
   if not Assigned(AType) or not AField.Name.StartsWith('F') then
     Exit;
 
+  // A subclass may declare the property again: without an attribute of its own,
+  // the one of the nearest ancestor still counts.
   LPropName := AField.Name.Substring(1);
-  LProp := AType.GetProperty(LPropName);
-  if Assigned(LProp) then
+  LType := AType;
+  while Assigned(LType) do
   begin
-    for LAttr in LProp.GetAttributes do
+    for LProp in LType.GetDeclaredProperties do
     begin
-      if BridgeAttributeIgnoredForJSON(LAttr, ADirection) then
-        Exit(True);
+      if not SameText(LProp.Name, LPropName) then
+        Continue;
+
+      LHasRule := False;
+      for LAttr in LProp.GetAttributes do
+      begin
+        if BridgeAttributeIgnoredForJSON(LAttr, ADirection) then
+          Exit(True);
+        LHasRule := LHasRule or (LAttr is JsonIgnoreAttribute);
+      end;
+      if LHasRule then
+        Exit;
     end;
+    LType := LType.BaseType;
   end;
 end;
 

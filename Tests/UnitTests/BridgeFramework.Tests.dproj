@@ -81,6 +81,7 @@
         <DCCReference Include="Bridge.Tests.Validation.pas"/>
         <DCCReference Include="Bridge.Tests.RttiHelper.pas"/>
         <DCCReference Include="Bridge.Tests.Json.pas"/>
+        <DCCReference Include="Bridge.Tests.SafeSql.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
