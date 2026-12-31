@@ -284,6 +284,8 @@ type
 
     // Dictionary for fast lookup by property name
     ColumnMappings: TDictionary<string, string>;
+    // Frees ColumnMappings with the last copy of this record.
+    ColumnMappingsOwner: IInterface;
 
     // Audit support
     AuditEnabled: Boolean;

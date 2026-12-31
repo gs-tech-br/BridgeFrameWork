@@ -37,6 +37,8 @@ type
     FConnections: TStack<IConnection>;
     FInternalLock: TCriticalSection;
     FMaxConnections: Integer;
+
+    function IsIdle(const AConnection: IConnection): Boolean;
     
     constructor Create;
   public
@@ -90,18 +92,32 @@ end;
 
 function TConnectionPool.AcquireConnection: IConnection;
 begin
+  Result := nil;
   FInternalLock.Enter;
   try
     if FConnections.Count > 0 then
-      Result := FConnections.Pop
-    else
-      // Nothing in pool, create a fresh one using the Factory
-      Result := TConnectionFactory.New.CreateDataAccessObject;
+      Result := FConnections.Pop;
   finally
     FInternalLock.Leave;
   end;
+
+  // Nothing in pool, create a fresh one using the Factory. Outside the lock: a slow
+  // server must not stop the threads that return or reuse connections.
+  if Result = nil then
+    Result := TConnectionFactory.New.CreateDataAccessObject;
 end;
     
+// The caller holds the lock.
+function TConnectionPool.IsIdle(const AConnection: IConnection): Boolean;
+var
+  LIdle: IConnection;
+begin
+  for LIdle in FConnections do
+    if LIdle = AConnection then
+      Exit(True);
+  Result := False;
+end;
+
 procedure TConnectionPool.ReleaseConnection(const AConnection: IConnection);
 begin
   if AConnection = nil then Exit;
@@ -118,6 +134,10 @@ begin
     // Only return to pool if we haven't exceeded usage (simple logic for now)
     // and if the connection is still valid (could add check here)
     
+    // A connection released twice stays once: two threads would receive it.
+    if IsIdle(AConnection) then
+      Exit;
+
     if FConnections.Count < FMaxConnections then
       FConnections.Push(AConnection)
     else

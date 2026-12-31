@@ -104,12 +104,10 @@ type
     [Test]
     procedure TwoControllers_ShareTheTransaction;
     [Test]
-    [DUnitX.TestFramework.IgnoreAttribute('Closing the connection with an open transaction commits it')]
     procedure ConnectionClosedWithoutCommit_SavesNothing;
     [Test]
     procedure CommitAndRollback_WriteNothingToTheConsole;
     [Test]
-    [DUnitX.TestFramework.IgnoreAttribute('The connection and its script generator reference each other, so it is never freed')]
     procedure Connection_IsFreedWithTheLastReference;
   end;
 
@@ -356,7 +354,7 @@ end;
 procedure TTransactionTests.CloseDatabase;
 begin
   FreeAndNil(FController);
-  // Releasing the reference is not enough: see Connection_IsFreedWithTheLastReference.
+  // Closed even if a failed test still holds a reference: the file is read or deleted next.
   if Assigned(FConnection) then
     FConnection.getConnection.Connected := False;
   FConnection := nil;

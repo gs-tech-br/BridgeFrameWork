@@ -11,6 +11,7 @@ type
   private
     class var FInstance: TConnectionSingleton;
     class var FConnection: IConnection;
+    class var FLock: TObject;
 
     constructor Create;
   public
@@ -38,18 +39,25 @@ end;
 
 class function TConnectionSingleton.GetInstance: IConnection;
 begin
-  if not Assigned(FInstance) then
-    FInstance := TConnectionSingleton.Create;
+  TMonitor.Enter(FLock);
+  try
+    if not Assigned(FInstance) then
+      FInstance := TConnectionSingleton.Create;
 
-  if not Assigned(FConnection) then
-    FConnection := TConnectionFactory.New.CreateDataAccessObject;
+    if not Assigned(FConnection) then
+      FConnection := TConnectionFactory.New.CreateDataAccessObject;
 
-  Result := FConnection;
+    Result := FConnection;
+  finally
+    TMonitor.Exit(FLock);
+  end;
 end;
 
 initialization
+  TConnectionSingleton.FLock := TObject.Create;
 
 finalization
   FreeAndNil(TConnectionSingleton.FInstance);
+  FreeAndNil(TConnectionSingleton.FLock);
 
 end.

@@ -29,7 +29,12 @@ uses
   Bridge.Tests.Audit in 'Bridge.Tests.Audit.pas',
   Bridge.Tests.CompositeKey in 'Bridge.Tests.CompositeKey.pas',
   Bridge.Tests.Relations in 'Bridge.Tests.Relations.pas',
-  Bridge.Tests.ResponseProtection in 'Bridge.Tests.ResponseProtection.pas';
+  Bridge.Tests.ResponseProtection in 'Bridge.Tests.ResponseProtection.pas',
+  Bridge.Tests.Threads in '..\Common\Bridge.Tests.Threads.pas',
+  Bridge.Tests.ProbeConnection in '..\Common\Bridge.Tests.ProbeConnection.pas',
+  Bridge.Tests.Pool in 'Bridge.Tests.Pool.pas',
+  Bridge.Tests.Async in 'Bridge.Tests.Async.pas',
+  Bridge.Tests.Concurrency in 'Bridge.Tests.Concurrency.pas';
 
 {$R *.res}
 

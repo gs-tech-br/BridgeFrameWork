@@ -458,8 +458,11 @@ As units abaixo executam SQL em SQLite, em memoria ou em arquivo temporario, sem
 | `Bridge.Tests.CompositeKey` | Isolamento entre empresas com `[CompositeKey]` |
 | `Bridge.Tests.Relations` | `TLazy`, `[BelongsTo]`, `[HasMany]` e registro de controllers |
 | `Bridge.Tests.ResponseProtection` | Cache de privilegios, acesso aos campos, cursor e o resolvedor que le as tabelas `BRIDGE_*` |
+| `Bridge.Tests.Pool` | Pool, fabrica, conexao unica e o tempo de vida da conexao, com varias threads |
+| `Bridge.Tests.Async` | Resultado, erro, thread de cada callback e liberacao de objetos e do controller no `TAsyncController` |
+| `Bridge.Tests.Concurrency` | Metadados, registro, RTTI, JSON, privilegios e log usados por varias threads, e crescimento de memoria, inclusive em falhas |
 
-Os testes marcados com `[Ignore]` descrevem defeitos conhecidos cuja correcao muda o comportamento publico. O motivo esta no proprio atributo.
+Os testes marcados com `[Ignore]` descrevem defeitos conhecidos cuja correcao muda o comportamento publico. O motivo esta no proprio atributo. As units de concorrencia usam eventos com limite de tempo: um deadlock reprova o teste em vez de travar a suite. O callback de uma operacao assincrona roda antes de a tarefa devolver a conexao: o teste espera todas as devolucoes antes de terminar.
 
 ### Correcoes na persistencia
 
@@ -471,6 +474,19 @@ Os testes marcados com `[Ignore]` descrevem defeitos conhecidos cuja correcao mu
 *   `LoadPaged` e `ExistsFieldValue` nao deixam mais objetos na memoria.
 *   Criar um `TController<T>` com uma conexao nao abre mais a conexao padrao.
 *   `Commit` e `Rollback` nao escrevem mais no console.
+
+### Conexoes e concorrencia
+
+*   **A conexao e liberada com a ultima referencia.** Antes ficava na memoria, e aberta no servidor, ate o fim do programa. Quem guarda um `TFDQuery` ou o `TFDConnection` de `getConnection` precisa guardar tambem o `IConnection`: sem ele, a consulta e fechada.
+*   **Uma transacao aberta e desfeita quando a conexao fecha.** Antes era gravada. Quem dependia disso precisa chamar `Commit`.
+*   `MaxConnections` limita so as conexoes ociosas do pool. Nao ha limite de conexoes em uso, espera nem tempo esgotado: sem conexao ociosa, o pool abre outra.
+*   O pool abre conexoes fora do lock, e uma conexao devolvida duas vezes seguidas entra so uma vez. Nao use a conexao depois de devolve-la.
+*   Uma tentativa de conexao recusada nao deixa mais objetos na memoria.
+*   A primeira carga dos metadados de uma classe por varias threads nao gera mais erro de chave duplicada, e `ClearCache` nao invalida os metadados em uso.
+*   `TConnectionSingleton`, `TLogManager` e a configuracao padrao do `TBridgeNeon` sao criados uma unica vez, mesmo com varias threads. A conexao do singleton continua sendo de uma thread por vez.
+*   Privilegios lidos antes de `InvalidateSubject`, `ClearCache` ou `SetPrivilegeResolver` nao voltam mais para o cache depois da chamada.
+*   `TAsyncController`: o controller pode ser liberado antes de a tarefa comecar, e a entidade de `FindAsync` pertence ao callback mesmo que ele gere uma excecao. `LoadAllAsync` entrega os dois callbacks na thread principal; `SaveAsync`, so o de erro; `DeleteAsync`, `RestoreAsync` e `FindAsync` chamam ambos na thread da tarefa. Nao ha cancelamento.
+*   O `ILogProvider` e chamado por varias threads ao mesmo tempo e precisa suportar isso.
 
 ---
 

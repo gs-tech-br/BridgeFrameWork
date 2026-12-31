@@ -35,13 +35,22 @@ type
   TMetaDataScriptGenerator = class
   private
     FConnection: IConnection;
+    // The connection that owns this generator, without a reference to it.
+    FOwner: Pointer;
     FMetaDataManager: TMetaDataManager;
+
+    function Connection: IConnection;
 
     function GenerateWhereClause(AObject: TObject; const AMetaData: TEntityMetaData): TWhereClauseResult;
     function EnsureUniqueOrdering(const AOrderBy: TArray<TOrderByItem>; const AMetaData: TEntityMetaData): TArray<TOrderByItem>;
 
   public
     constructor Create(AConnection: IConnection);
+    /// <summary>
+    /// For the generator that the connection itself creates and frees: a reference
+    /// to the connection would keep it in memory forever.
+    /// </summary>
+    constructor CreateOwned(const AOwner: IConnection);
     destructor Destroy; override;
 
     function GenerateInsertScript(AObject: TObject): TScriptInsert;
@@ -91,6 +100,20 @@ begin
   inherited Create;
   FConnection := AConnection;
   FMetaDataManager := TMetaDataManager.Instance;
+end;
+
+constructor TMetaDataScriptGenerator.CreateOwned(const AOwner: IConnection);
+begin
+  Create(nil);
+  FOwner := Pointer(AOwner);
+end;
+
+function TMetaDataScriptGenerator.Connection: IConnection;
+begin
+  if Assigned(FOwner) then
+    Result := IConnection(FOwner)
+  else
+    Result := FConnection;
 end;
 
 destructor TMetaDataScriptGenerator.Destroy;
@@ -816,7 +839,7 @@ begin
       Result.SQL := Result.SQL + ' ORDER BY ' + LOrderClause;
 
     if ALimit > 0 then
-      Result.SQL := Result.SQL + FConnection.GetLimitClause(ALimit);
+      Result.SQL := Result.SQL + Connection.GetLimitClause(ALimit);
 
     // Convert TList to TArray
     SetLength(LParamValuesArray, LParamList.Count);

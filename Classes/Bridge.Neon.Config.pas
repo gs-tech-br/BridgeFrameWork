@@ -26,7 +26,11 @@ type
   TBridgeNeon = class
   private
     class var FConfig: INeonConfiguration;
+    class var FLock: TObject;
   public
+    class constructor Create;
+    class destructor Destroy;
+
     /// <summary>
     /// Define uma configuracao personalizada para o Neon.
     /// Se nao for definida, usa o padrao CamelCase.
@@ -543,28 +547,48 @@ end;
 
 { TBridgeNeon }
 
+class constructor TBridgeNeon.Create;
+begin
+  FLock := TObject.Create;
+end;
+
+class destructor TBridgeNeon.Destroy;
+begin
+  FreeAndNil(FLock);
+end;
+
 class procedure TBridgeNeon.SetConfig(AConfig: INeonConfiguration);
 begin
-  FConfig := AConfig;
+  TMonitor.Enter(FLock);
+  try
+    FConfig := AConfig;
+  finally
+    TMonitor.Exit(FLock);
+  end;
 end;
 
 class function TBridgeNeon.Config: INeonConfiguration;
 begin
-  if not Assigned(FConfig) then
-  begin
-    FConfig := TNeonConfiguration.Default
-      .SetMembers([TNeonMembers.Fields])            // Serializa fields para respeitar o padrao ORM do Bridge
-      .SetVisibility([mvPrivate, mvProtected, mvPublic, mvPublished])
-      .SetMemberCase(TNeonCase.CamelCase)           // camelCase padrao
-      .SetUseUTCDate(True)                          // Datas em formato UTC ISO 8601
-      .SetIgnoreFieldPrefix(True)                   // Ignora prefixo "F" se serializar fields
-      .SetAutoCreate(False)                         // Nao criar objetos nil automaticamente
-      .SetRaiseExceptions(False)                    // Nao lancar excecoes, apenas logar erros
-      .RegisterSerializer(TBridgeLazyListSerializer)
-      .RegisterSerializer(TBridgeLazySerializer)
-      .RegisterSerializer(TBridgeEntitySerializer);
+  TMonitor.Enter(FLock);
+  try
+    if not Assigned(FConfig) then
+    begin
+      FConfig := TNeonConfiguration.Default
+        .SetMembers([TNeonMembers.Fields])            // Serializa fields para respeitar o padrao ORM do Bridge
+        .SetVisibility([mvPrivate, mvProtected, mvPublic, mvPublished])
+        .SetMemberCase(TNeonCase.CamelCase)           // camelCase padrao
+        .SetUseUTCDate(True)                          // Datas em formato UTC ISO 8601
+        .SetIgnoreFieldPrefix(True)                   // Ignora prefixo "F" se serializar fields
+        .SetAutoCreate(False)                         // Nao criar objetos nil automaticamente
+        .SetRaiseExceptions(False)                    // Nao lancar excecoes, apenas logar erros
+        .RegisterSerializer(TBridgeLazyListSerializer)
+        .RegisterSerializer(TBridgeLazySerializer)
+        .RegisterSerializer(TBridgeEntitySerializer);
+    end;
+    Result := FConfig;
+  finally
+    TMonitor.Exit(FLock);
   end;
-  Result := FConfig;
 end;
 
 class function TBridgeNeon.ObjectToJSON(AObject: TObject): TJSONValue;

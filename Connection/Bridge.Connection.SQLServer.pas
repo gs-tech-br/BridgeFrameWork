@@ -18,6 +18,7 @@ uses
   FireDAC.Phys.ODBCBase,
   FireDAC.Stan.Async,
   FireDAC.Stan.Def,
+  FireDAC.Stan.Option,
   FireDAC.Stan.Param,
   FireDAC.Stan.Pool,
   Bridge.Connection.Base,
@@ -80,6 +81,8 @@ end;
 
 destructor TConnectionSQLServer.Destroy;
 begin
+  // The connection uses the driver until it closes.
+  FreeAndNil(FConnection);
   FDriverLink.Free;
   inherited;
 end;
@@ -104,18 +107,25 @@ end;
 function TConnectionSQLServer.CreateConnection: TFDConnection;
 begin
   Result := TFDConnection.Create(nil);
-  Result.Params.Clear;
-  Result.Params.Add('DriverID=' + FCredentials.GetDriverID);
-  Result.Params.Add('Server=' + FCredentials.GetServer);
-  Result.Params.Add('Database=' + FCredentials.GetDatabase);
-  Result.Params.Add('User_Name=' + FCredentials.GetUserName);
-  Result.Params.Add('Password=' + FCredentials.GetPassword);
-  Result.Params.Add('LoginTimeout=30');
-  Result.Params.Add('ApplicationName=BridgeFramework');
-  Result.Params.Add('MARS=Yes');
-  Result.Params.Add('TrustServerCertificate=Yes');
-  Result.LoginPrompt := False;
-  Result.Connected := True;
+  try
+    Result.Params.Clear;
+    Result.Params.Add('DriverID=' + FCredentials.GetDriverID);
+    Result.Params.Add('Server=' + FCredentials.GetServer);
+    Result.Params.Add('Database=' + FCredentials.GetDatabase);
+    Result.Params.Add('User_Name=' + FCredentials.GetUserName);
+    Result.Params.Add('Password=' + FCredentials.GetPassword);
+    Result.Params.Add('LoginTimeout=30');
+    Result.Params.Add('ApplicationName=BridgeFramework');
+    Result.Params.Add('MARS=Yes');
+    Result.Params.Add('TrustServerCertificate=Yes');
+    Result.LoginPrompt := False;
+    // FireDAC would commit a transaction left open.
+    Result.TxOptions.DisconnectAction := xdRollback;
+    Result.Connected := True;
+  except
+    Result.Free;
+    raise;
+  end;
 end;
 
 function TConnectionSQLServer.CreateDataSet(const ASQLValue: string): TFDQuery;

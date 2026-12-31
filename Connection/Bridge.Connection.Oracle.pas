@@ -17,6 +17,7 @@ uses
   FireDAC.Phys.OracleDef,
   FireDAC.Stan.Async,
   FireDAC.Stan.Def,
+  FireDAC.Stan.Option,
   FireDAC.Stan.Param,
   FireDAC.Stan.Pool,
   Bridge.Connection.Base,
@@ -78,6 +79,8 @@ end;
 
 destructor TConnectionOracle.Destroy;
 begin
+  // The connection uses the driver until it closes.
+  FreeAndNil(FConnection);
   FDriverLink.Free;
   inherited;
 end;
@@ -99,14 +102,21 @@ end;
 function TConnectionOracle.CreateConnection: TFDConnection;
 begin
   Result := TFDConnection.Create(nil);
-  Result.DriverName := 'Ora';
-  Result.Params.Values['Server'] := FCredentials.GetServer;
-  Result.Params.Values['Port'] := FCredentials.GetPort;
-  Result.Params.Values['Database'] := FCredentials.GetDatabase;
-  Result.Params.UserName := FCredentials.GetUserName;
-  Result.Params.Password := FCredentials.GetPassword;
-  Result.LoginPrompt := False;
-  Result.Connected := True;
+  try
+    Result.DriverName := 'Ora';
+    Result.Params.Values['Server'] := FCredentials.GetServer;
+    Result.Params.Values['Port'] := FCredentials.GetPort;
+    Result.Params.Values['Database'] := FCredentials.GetDatabase;
+    Result.Params.UserName := FCredentials.GetUserName;
+    Result.Params.Password := FCredentials.GetPassword;
+    Result.LoginPrompt := False;
+    // FireDAC would commit a transaction left open.
+    Result.TxOptions.DisconnectAction := xdRollback;
+    Result.Connected := True;
+  except
+    Result.Free;
+    raise;
+  end;
 end;
 
 function TConnectionOracle.getColumns(const ATable: string): TStringList;
