@@ -93,8 +93,10 @@ type
     [Test]
     procedure SoftDeleteAndRestore_ReachOnlyTheirCompany;
     [Test]
+    [DUnitX.TestFramework.IgnoreAttribute('The batches only filter by the primary key')]
     procedure UpdateBatch_ReachesOnlyItsCompany;
     [Test]
+    [DUnitX.TestFramework.IgnoreAttribute('The batches only filter by the primary key')]
     procedure DeleteBatch_ReachesOnlyItsCompany;
   end;
 

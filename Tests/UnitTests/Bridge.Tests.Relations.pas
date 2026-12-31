@@ -112,6 +112,8 @@ type
     procedure OwnsObject_False_KeepsTheObject;
     [Test]
     procedure List_IsLoadedOnFirstAccess;
+    [Test]
+    procedure List_SetLoader_FreesThePreviousList;
   end;
 
   [TestFixture]
@@ -317,6 +319,30 @@ begin
     Assert.AreEqual(1, LLazy.List.Count);
     Assert.AreEqual(1, LLazy.List.Count);
     Assert.AreEqual(1, TLazyProbe.Alive, 'loaded once');
+  finally
+    LLazy.Free;
+  end;
+  Assert.AreEqual(0, TLazyProbe.Alive);
+end;
+
+procedure TLazyTests.List_SetLoader_FreesThePreviousList;
+var
+  LLazy: TLazyList<TLazyProbe>;
+  LLoad: TFunc<Variant, TObjectList<TLazyProbe>>;
+begin
+  LLoad :=
+    function(AKey: Variant): TObjectList<TLazyProbe>
+    begin
+      Result := TObjectList<TLazyProbe>.Create(True);
+      Result.Add(TLazyProbe.Create);
+    end;
+  LLazy := TLazyList<TLazyProbe>.Create;
+  try
+    LLazy.SetLoader(LLoad, 1);
+    Assert.AreEqual(1, LLazy.List.Count);
+    LLazy.SetLoader(LLoad, 2);
+    Assert.AreEqual(1, LLazy.List.Count);
+    Assert.AreEqual(1, TLazyProbe.Alive);
   finally
     LLazy.Free;
   end;
