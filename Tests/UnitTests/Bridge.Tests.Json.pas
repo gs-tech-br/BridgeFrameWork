@@ -101,6 +101,75 @@ type
     property OnProperty: string read FOnProperty write FOnProperty;
   end;
 
+  // Subclasses without [Entity] of their own.
+  TJsonHiddenChild = class(TJsonHidden)
+  private
+    [Column('EXTRA')]
+    FExtra: string;
+    [Column('SECRET')]
+    [JsonIgnore]
+    FSecret: string;
+  public
+    property Extra: string read FExtra write FExtra;
+    property Secret: string read FSecret write FSecret;
+  end;
+
+  // Declares the property again without the attribute.
+  TJsonHiddenGrandChild = class(TJsonHiddenChild)
+  public
+    property Token: string read FToken write FToken;
+  end;
+
+  // Declares the property again with another rule.
+  TJsonHiddenReopened = class(TJsonHidden)
+  public
+    [JsonIgnore(False, True)]
+    property Token: string read FToken write FToken;
+  end;
+
+  TJsonProtectedChild = class(TJsonProtected)
+  public
+    property OnProperty: string read FOnProperty write FOnProperty;
+  end;
+
+  [Entity('JSON_OWNER')]
+  TJsonOwner = class
+  private
+    [Id(True)]
+    [Column('ID')]
+    FId: Integer;
+    [HasMany('ID_OWNER')]
+    FItems: TObjectList<TJsonHiddenChild>;
+    [BelongsTo('ID_FIRST')]
+    FFirst: TJsonHiddenChild;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    property Id: Integer read FId write FId;
+    property Items: TObjectList<TJsonHiddenChild> read FItems;
+    property First: TJsonHiddenChild read FFirst;
+  end;
+
+  TJsonOwnerChild = class(TJsonOwner);
+
+  // No [Entity] in the hierarchy.
+  TJsonPlain = class
+  private
+    [JsonIgnore]
+    FName: string;
+    FLevel: Byte;
+  public
+    property Name: string read FName write FName;
+    property Level: Byte read FLevel write FLevel;
+  end;
+
+  TJsonPlainChild = class(TJsonPlain)
+  private
+    FColor: string;
+  public
+    property Color: string read FColor write FColor;
+  end;
+
   TJsonChild = class;
 
   [Entity('JSON_PARENT')]
@@ -199,6 +268,37 @@ type
   end;
 
   [TestFixture]
+  [Category('Security')]
+  TJsonSubclassTests = class
+  private
+    procedure Fill(AItem: TJsonHidden);
+    procedure CheckOutput(AJSON: TJSONValue);
+  public
+    [Test]
+    procedure Write_HidesTheInheritedFields;
+    [Test]
+    procedure Write_PropertyDeclaredAgain_StaysHidden;
+    [Test]
+    procedure Write_NearestAttribute_Wins;
+    [Test]
+    procedure Write_ProtectedFields_AreDenied;
+    [Test]
+    procedure Write_List_HidesTheInheritedFields;
+    [Test]
+    procedure Write_ListObject_HidesTheInheritedFields;
+    [Test]
+    procedure Write_Relations_HideTheInheritedFields;
+    [Test]
+    procedure Read_SkipsTheInheritedFields;
+    [Test]
+    procedure Read_List_SkipsTheInheritedFields;
+    [Test]
+    procedure IsFieldSerialized_FollowsTheParent;
+    [Test]
+    procedure PlainClass_IsNotAnEntity;
+  end;
+
+  [TestFixture]
   TJsonRelationTests = class
   public
     [Test]
@@ -260,6 +360,22 @@ end;
 destructor TJsonParent.Destroy;
 begin
   FChildren.Free;
+  inherited;
+end;
+
+{ TJsonOwner }
+
+constructor TJsonOwner.Create;
+begin
+  inherited Create;
+  FItems := TObjectList<TJsonHiddenChild>.Create(True);
+  FFirst := TJsonHiddenChild.Create;
+end;
+
+destructor TJsonOwner.Destroy;
+begin
+  FFirst.Free;
+  FItems.Free;
   inherited;
 end;
 
@@ -653,6 +769,270 @@ begin
   end;
 end;
 
+{ TJsonSubclassTests }
+
+procedure TJsonSubclassTests.Fill(AItem: TJsonHidden);
+begin
+  AItem.Id := 1;
+  AItem.Both := 'secret';
+  AItem.Password := 'secret';
+  AItem.Status := 'open';
+  AItem.Token := 'secret';
+  AItem.Internal := 'secret';
+  if AItem is TJsonHiddenChild then
+  begin
+    TJsonHiddenChild(AItem).Extra := 'more';
+    TJsonHiddenChild(AItem).Secret := 'secret';
+  end;
+end;
+
+procedure TJsonSubclassTests.CheckOutput(AJSON: TJSONValue);
+var
+  LJSON: TJSONObject;
+begin
+  Assert.IsTrue(AJSON is TJSONObject, 'object');
+  LJSON := TJSONObject(AJSON);
+  Assert.IsFalse(LJSON.ToJSON.Contains('secret'), LJSON.ToJSON);
+  Assert.AreEqual(3, LJSON.Count, LJSON.ToJSON);
+  CheckText('1', LJSON.GetValue('id').ToJSON);
+  CheckText('"open"', LJSON.GetValue('status').ToJSON);
+  CheckText('"more"', LJSON.GetValue('extra').ToJSON);
+end;
+
+procedure TJsonSubclassTests.Write_HidesTheInheritedFields;
+var
+  LItem: TJsonHiddenChild;
+  LJSON: TJSONObject;
+begin
+  LItem := TJsonHiddenChild.Create;
+  LJSON := nil;
+  try
+    Fill(LItem);
+    LJSON := TBridgeNeon.ObjectToJSONObject(LItem);
+    CheckOutput(LJSON);
+  finally
+    LJSON.Free;
+    LItem.Free;
+  end;
+end;
+
+procedure TJsonSubclassTests.Write_PropertyDeclaredAgain_StaysHidden;
+var
+  LItem: TJsonHiddenGrandChild;
+  LJSON: TJSONObject;
+begin
+  LItem := TJsonHiddenGrandChild.Create;
+  LJSON := nil;
+  try
+    Fill(LItem);
+    LJSON := TBridgeNeon.ObjectToJSONObject(LItem);
+    CheckOutput(LJSON);
+  finally
+    LJSON.Free;
+    LItem.Free;
+  end;
+end;
+
+procedure TJsonSubclassTests.Write_NearestAttribute_Wins;
+var
+  LItem: TJsonHiddenReopened;
+  LJSON: TJSONObject;
+  LInput: TJSONValue;
+begin
+  LItem := TJsonHiddenReopened.Create;
+  LJSON := nil;
+  LInput := TJSONObject.ParseJSONValue('{"token":"changed"}');
+  try
+    LItem.Token := 'shown';
+    LJSON := TBridgeNeon.ObjectToJSONObject(LItem);
+    Assert.IsTrue(Has(LJSON, 'token'), LJSON.ToJSON);
+    TBridgeNeon.JSONToObject(LItem, LInput);
+    CheckText('shown', LItem.Token, 'not accepted from the client');
+  finally
+    LInput.Free;
+    LJSON.Free;
+    LItem.Free;
+  end;
+end;
+
+procedure TJsonSubclassTests.Write_ProtectedFields_AreDenied;
+var
+  LItem: TJsonProtectedChild;
+  LJSON: TJSONObject;
+begin
+  LItem := TJsonProtectedChild.Create;
+  LJSON := nil;
+  try
+    LItem.Id := 1;
+    LItem.Removed := 'secret';
+    LItem.Emptied := 'secret';
+    LItem.Masked := 'secret';
+    LItem.OnProperty := 'secret';
+    LJSON := TBridgeNeon.ObjectToJSONObject(LItem);
+    CheckText('{"id":1,"emptied":null,"masked":"###"}', LJSON.ToJSON);
+  finally
+    LJSON.Free;
+    LItem.Free;
+  end;
+end;
+
+procedure TJsonSubclassTests.Write_List_HidesTheInheritedFields;
+var
+  LList: TObjectList<TJsonHiddenChild>;
+  LArray: TJSONArray;
+begin
+  LList := TObjectList<TJsonHiddenChild>.Create(True);
+  LArray := nil;
+  try
+    LList.Add(TJsonHiddenChild.Create);
+    LList.Add(TJsonHiddenGrandChild.Create);
+    Fill(LList[0]);
+    Fill(LList[1]);
+    LArray := TBridgeNeon.ListToJSONArray<TJsonHiddenChild>(LList);
+    Assert.AreEqual(2, LArray.Count);
+    CheckOutput(LArray.Items[0]);
+    CheckOutput(LArray.Items[1]);
+  finally
+    LArray.Free;
+    LList.Free;
+  end;
+end;
+
+procedure TJsonSubclassTests.Write_ListObject_HidesTheInheritedFields;
+var
+  LList: TObjectList<TJsonHiddenChild>;
+  LJSON: TJSONValue;
+begin
+  // The list itself goes through Neon, which picks the serializer of the items.
+  LList := TObjectList<TJsonHiddenChild>.Create(True);
+  LJSON := nil;
+  try
+    LList.Add(TJsonHiddenChild.Create);
+    Fill(LList[0]);
+    LJSON := TBridgeNeon.ObjectToJSON(LList);
+    Assert.IsTrue(LJSON is TJSONArray, LJSON.ToJSON);
+    CheckOutput(TJSONArray(LJSON).Items[0]);
+  finally
+    LJSON.Free;
+    LList.Free;
+  end;
+end;
+
+procedure TJsonSubclassTests.Write_Relations_HideTheInheritedFields;
+var
+  LOwner: TJsonOwner;
+  LJSON: TJSONObject;
+  LClass: TClass;
+begin
+  for LClass in TArray<TClass>.Create(TJsonOwner, TJsonOwnerChild) do
+  begin
+    if LClass = TJsonOwner then
+      LOwner := TJsonOwner.Create
+    else
+      LOwner := TJsonOwnerChild.Create;
+    LJSON := nil;
+    try
+      LOwner.Id := 9;
+      Fill(LOwner.First);
+      LOwner.Items.Add(TJsonHiddenChild.Create);
+      Fill(LOwner.Items[0]);
+      LJSON := TBridgeNeon.ObjectToJSONObject(LOwner);
+      CheckOutput(LJSON.GetValue('first'));
+      Assert.IsTrue(LJSON.GetValue('items') is TJSONArray, LJSON.ToJSON);
+      CheckOutput(TJSONArray(LJSON.GetValue('items')).Items[0]);
+    finally
+      LJSON.Free;
+      LOwner.Free;
+    end;
+  end;
+end;
+
+procedure TJsonSubclassTests.Read_SkipsTheInheritedFields;
+var
+  LItem: TJsonHiddenGrandChild;
+  LJSON: TJSONValue;
+begin
+  LItem := TJsonHiddenGrandChild.Create;
+  LJSON := TJSONObject.ParseJSONValue('{"id":1,"both":"x","password":"new","status":"x",' +
+    '"token":"x","internal":"x","extra":"more","secret":"x"}');
+  try
+    LItem.Status := 'open';
+    TBridgeNeon.JSONToObject(LItem, LJSON);
+    Assert.AreEqual(1, LItem.Id);
+    CheckText('new', LItem.Password, 'accepted from the client');
+    CheckText('more', LItem.Extra);
+    CheckText('open', LItem.Status, 'status');
+    CheckText('', LItem.Both, 'both');
+    CheckText('', LItem.Token, 'token');
+    CheckText('', LItem.Internal, 'internal');
+    CheckText('', LItem.Secret, 'secret');
+  finally
+    LJSON.Free;
+    LItem.Free;
+  end;
+end;
+
+procedure TJsonSubclassTests.Read_List_SkipsTheInheritedFields;
+var
+  LList: TObjectList<TJsonHiddenChild>;
+  LJSON: TJSONValue;
+begin
+  LList := TObjectList<TJsonHiddenChild>.Create(True);
+  LJSON := TJSONObject.ParseJSONValue('[{"id":1,"extra":"more","both":"x","status":"x","token":"x"}]');
+  try
+    TBridgeNeon.JSONToObject(LList, LJSON);
+    Assert.AreEqual(1, Integer(LList.Count));
+    Assert.AreEqual(1, LList[0].Id);
+    CheckText('more', LList[0].Extra);
+    CheckText('', LList[0].Both, 'both');
+    CheckText('', LList[0].Status, 'status');
+    CheckText('', LList[0].Token, 'token');
+  finally
+    LJSON.Free;
+    LList.Free;
+  end;
+end;
+
+procedure TJsonSubclassTests.IsFieldSerialized_FollowsTheParent;
+var
+  LContext: TRttiContext;
+  LType: TRttiType;
+begin
+  LContext := TRttiContext.Create;
+  try
+    LType := LContext.GetType(TJsonHiddenGrandChild);
+    Assert.IsTrue(TBridgeNeon.IsFieldSerialized(TJsonHiddenGrandChild, LType.GetField('FExtra')), 'FExtra');
+    Assert.IsFalse(TBridgeNeon.IsFieldSerialized(TJsonHiddenGrandChild, LType.GetField('FBoth')), 'FBoth');
+    Assert.IsFalse(TBridgeNeon.IsFieldSerialized(TJsonHiddenGrandChild, LType.GetField('FToken')), 'FToken');
+  finally
+    LContext.Free;
+  end;
+end;
+
+procedure TJsonSubclassTests.PlainClass_IsNotAnEntity;
+var
+  LItem: TJsonPlainChild;
+  LJSON: TJSONObject;
+begin
+  // Every field is written, as before: Byte is not a column type and the
+  // attributes of the framework only count in entities.
+  LItem := TJsonPlainChild.Create;
+  LJSON := nil;
+  try
+    LItem.Name := 'a';
+    LItem.Level := 3;
+    LItem.Color := 'red';
+    LJSON := TBridgeNeon.ObjectToJSONObject(LItem);
+    Assert.AreEqual(3, LJSON.Count, LJSON.ToJSON);
+    CheckText('"a"', LJSON.GetValue('name').ToJSON);
+    CheckText('3', LJSON.GetValue('level').ToJSON);
+    CheckText('"red"', LJSON.GetValue('color').ToJSON);
+  finally
+    LJSON.Free;
+    LItem.Free;
+  end;
+end;
+
 { TJsonRelationTests }
 
 procedure TJsonRelationTests.Cycle_StopsAtTheFirstLevel;
@@ -702,6 +1082,7 @@ end;
 initialization
   TDUnitX.RegisterTestFixture(TJsonTypeTests);
   TDUnitX.RegisterTestFixture(TJsonHiddenTests);
+  TDUnitX.RegisterTestFixture(TJsonSubclassTests);
   TDUnitX.RegisterTestFixture(TJsonRelationTests);
 
 end.

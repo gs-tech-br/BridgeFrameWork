@@ -59,6 +59,42 @@ type
     property Name: string read FName write FName;
   end;
 
+  // The key of the company, without the key of the row.
+  [Entity('SQL_COMPANY_ITEM')]
+  TSqlCompanyItem = class
+  private
+    [CompositeKey]
+    [Column('COMPANY_ID')]
+    FIdCompany: Integer;
+    [Column('NAME')]
+    FName: string;
+  public
+    property IdCompany: Integer read FIdCompany write FIdCompany;
+    property Name: string read FName write FName;
+  end;
+
+  [Entity('SQL_EVENT')]
+  TSqlEvent = class
+  private
+    [Id(True)]
+    [Column('ID')]
+    FId: Int64;
+    [Column('ACTIVE')]
+    FActive: Boolean;
+    [Column('TOTAL')]
+    FTotal: Currency;
+    [Column('HAPPENED_AT')]
+    FHappenedAt: TDateTime;
+    [Column('STARTS_AT')]
+    FStartsAt: TTime;
+  public
+    property Id: Int64 read FId write FId;
+    property Active: Boolean read FActive write FActive;
+    property Total: Currency read FTotal write FTotal;
+    property HappenedAt: TDateTime read FHappenedAt write FHappenedAt;
+    property StartsAt: TTime read FStartsAt write FStartsAt;
+  end;
+
   // Same class name as the one in Bridge.Tests.MetaData.
   [Entity('SAME_NAME_SQL')]
   TSameNameItem = class
@@ -116,6 +152,10 @@ type
     [Test]
     procedure WithoutKey_UpdateDeleteAndPatch_Raise;
     [Test]
+    procedure CompositeKeyWithoutId_UpdateDeleteAndPatch_Raise;
+    [Test]
+    procedure CompositeKeyWithoutId_InsertAndRead_Work;
+    [Test]
     procedure NilObject_Raises;
     [Test]
     procedure Values_NeverGoIntoTheText;
@@ -130,6 +170,10 @@ type
     function CursorSelect(AClass: TClass; ALastItem: TObject; const AOrderBy: TArray<TOrderByItem>;
       const ACriteria: TArray<TCriterion>): TCursorSelectResult;
     procedure CheckCursor(const AResult: TCursorSelectResult; const ASQL, AParams: string);
+    procedure CheckInRefused(const AColumn: string; const AValue: Variant);
+    function InParams(AClass: TClass; const AColumn: string; const AValue: Variant): TParamValues;
+    procedure CheckInTypes(AClass: TClass; const AColumn: string; const AValue: Variant;
+      const ATypes: TArray<TVarType>);
   public
     [Test]
     procedure Select_WithoutCriteria;
@@ -156,6 +200,29 @@ type
     procedure Select_NilClass_Raises;
 
     [Test]
+    procedure In_Array_UsesOneParameterPerValue;
+    [Test]
+    procedure In_Text_IsSplitAtTheCommas;
+    [Test]
+    procedure In_QuotedText_KeepsCommasAndSpaces;
+    [Test]
+    procedure In_SingleValue_UsesOneParameter;
+    [Test]
+    procedure In_WithoutValues_FindsNothing;
+    [Test]
+    procedure In_InvalidText_Raises;
+    [Test]
+    procedure In_Value_NeverGoesIntoTheText;
+    [Test]
+    procedure In_Group_HasNoRepeatedParameter;
+    [Test]
+    procedure In_Parameters_FollowTheTypeOfTheColumn;
+    [Test]
+    procedure In_UnknownColumn_FollowsTheQuotes;
+    [Test]
+    procedure In_Cursor_UsesOneParameterPerValue;
+
+    [Test]
     procedure Cursor_FirstPage_HasNoWhere;
     [Test]
     procedure Cursor_NextPage_ComparesOrderAndKey;
@@ -179,9 +246,12 @@ uses
   System.SysUtils,
   System.TypInfo,
   System.Variants,
+  System.DateUtils,
   System.Generics.Collections,
   Bridge.Connection.Generator.Base,
   Bridge.Connection.Generator.Firebird,
+  Bridge.Connection.Generator.MySQL,
+  Bridge.Connection.Generator.Oracle,
   Bridge.Connection.Generator.Postgres,
   Bridge.Connection.Generator.SQLite,
   Bridge.Connection.Generator.SQLServer,
@@ -391,6 +461,84 @@ begin
   end;
 end;
 
+procedure TSqlWriteTests.CompositeKeyWithoutId_UpdateDeleteAndPatch_Raise;
+const
+  MESSAGE_TEXT = 'Primary key not found for TSqlCompanyItem';
+var
+  LItem: TSqlCompanyItem;
+  LGenerators: TArray<ISQLGenerator>;
+  LGenerator: ISQLGenerator;
+begin
+  // With only the company in WHERE the command would reach all of its rows.
+  LGenerators := [TBaseSQLGenerator.Create, TPostgresGenerator.Create, TFirebirdGenerator.Create,
+    TSQLServerGenerator.Create, TSQLiteGenerator.Create, TMySQLGenerator.Create, TOracleGenerator.Create];
+  LItem := TSqlCompanyItem.Create;
+  try
+    LItem.IdCompany := 4;
+    LItem.Name := 'a';
+    for LGenerator in LGenerators do
+    begin
+      FGenerator := LGenerator;
+      Assert.WillRaiseWithMessage(
+        procedure
+        begin
+          FGenerator.GenerateUpdate(LItem, FScripts);
+        end,
+        EBridgeConnectionError, MESSAGE_TEXT);
+      Assert.WillRaiseWithMessage(
+        procedure
+        begin
+          FGenerator.GenerateDelete(LItem, FScripts);
+        end,
+        EBridgeConnectionError, MESSAGE_TEXT);
+      Assert.WillRaiseWithMessage(
+        procedure
+        begin
+          FGenerator.GenerateUpdatePartial(LItem, FScripts, ['Name']);
+        end,
+        EBridgeConnectionError, MESSAGE_TEXT);
+    end;
+
+    // A custom generator may call the scripts directly.
+    Assert.WillRaise(
+      procedure
+      begin
+        FScripts.GenerateUpdateScript(LItem);
+      end,
+      EBridgeConnectionError, 'update script');
+    Assert.WillRaise(
+      procedure
+      begin
+        FScripts.GenerateDeleteScript(LItem);
+      end,
+      EBridgeConnectionError, 'delete script');
+  finally
+    LItem.Free;
+  end;
+end;
+
+procedure TSqlWriteTests.CompositeKeyWithoutId_InsertAndRead_Work;
+var
+  LItem: TSqlCompanyItem;
+  LCriteria: TList<TCriterion>;
+begin
+  LCriteria := CreateCriteria([TCriterion.Create('COMPANY_ID', coEqual, 4)]);
+  LItem := TSqlCompanyItem.Create;
+  try
+    LItem.IdCompany := 4;
+    LItem.Name := 'a';
+    CheckCommand(FGenerator.GenerateInsert(LItem, FScripts),
+      'INSERT INTO SQL_COMPANY_ITEM (COMPANY_ID, NAME) VALUES (:p0, :p1)', 'p0=4;p1=a;');
+    CheckText('SELECT * FROM SQL_COMPANY_ITEM WHERE COMPANY_ID = :p0',
+      FScripts.GenerateSelect(TSqlCompanyItem, LCriteria, nil, 0).SQL);
+    Assert.StartsWith('SELECT * FROM SQL_COMPANY_ITEM WHERE COMPANY_ID = :f0 ORDER BY COMPANY_ID ASC',
+      FScripts.GenerateCursorSelect(TSqlCompanyItem, nil, [], PAGE_SIZE, LCriteria).SQL, False);
+  finally
+    LItem.Free;
+    LCriteria.Free;
+  end;
+end;
+
 procedure TSqlWriteTests.NilObject_Raises;
 begin
   Assert.WillRaise(
@@ -530,6 +678,172 @@ begin
       FScripts.GenerateSelect(nil, nil, nil, 0);
     end,
     EBridgeMetaDataError);
+end;
+
+procedure TSqlSelectTests.In_Array_UsesOneParameterPerValue;
+begin
+  CheckSelect([TCriterion.Create('QTY', coIN, VarArrayOf([1, 2, 3]))],
+    'QTY IN (:p0_1, :p0_2, :p0_3)', 'p0_1=1;p0_2=2;p0_3=3;');
+  // In an array the text is the value: nothing is split or unquoted.
+  CheckSelect([TCriterion.Create('NAME', 'in', VarArrayOf(['a, b', '''c''', ' d ', '']))],
+    'NAME IN (:p0_1, :p0_2, :p0_3, :p0_4)', 'p0_1=a, b;p0_2=''c'';p0_3= d ;p0_4=;');
+end;
+
+procedure TSqlSelectTests.In_Text_IsSplitAtTheCommas;
+begin
+  CheckSelect([TCriterion.Create('QTY', coIN, '1, -2 ,3')],
+    'QTY IN (:p0_1, :p0_2, :p0_3)', 'p0_1=1;p0_2=-2;p0_3=3;');
+  CheckSelect([TCriterion.Create('NAME', coIN, 'red, dark blue ,O''Brien')],
+    'NAME IN (:p0_1, :p0_2, :p0_3)', 'p0_1=red;p0_2=dark blue;p0_3=O''Brien;');
+  // A blank item is not a value.
+  CheckSelect([TCriterion.Create('QTY', coIN, ' ,1,, 2,')],
+    'QTY IN (:p0_1, :p0_2)', 'p0_1=1;p0_2=2;');
+end;
+
+procedure TSqlSelectTests.In_QuotedText_KeepsCommasAndSpaces;
+begin
+  CheckSelect([TCriterion.Create('NAME', coIN, '''a, b'' , ''O''''Brien'','' c '','''',d')],
+    'NAME IN (:p0_1, :p0_2, :p0_3, :p0_4, :p0_5)', 'p0_1=a, b;p0_2=O''Brien;p0_3= c ;p0_4=;p0_5=d;');
+end;
+
+procedure TSqlSelectTests.In_SingleValue_UsesOneParameter;
+begin
+  CheckSelect([TCriterion.Create('QTY', coIN, 5)], 'QTY IN (:p0_1)', 'p0_1=5;');
+  CheckSelect([TCriterion.Create('QTY', coIN, '5')], 'QTY IN (:p0_1)', 'p0_1=5;');
+  CheckSelect([TCriterion.Create('NAME', coIN, 'Bolt')], 'NAME IN (:p0_1)', 'p0_1=Bolt;');
+end;
+
+procedure TSqlSelectTests.In_WithoutValues_FindsNothing;
+begin
+  CheckSelect([TCriterion.Create('QTY', coIN, '')], '1 = 0', '');
+  CheckSelect([TCriterion.Create('QTY', coIN, ' , ')], '1 = 0', '');
+  CheckSelect([TCriterion.Create('QTY', coIN, Null)], '1 = 0', '');
+  CheckSelect([TCriterion.Create('QTY', coIN, Unassigned)], '1 = 0', '');
+  CheckSelect([TCriterion.Create('QTY', coIN, VarArrayOf([]))], '1 = 0', '');
+  // NULL is never equal to anything, so it does not count as a value.
+  CheckSelect([TCriterion.Create('QTY', coIN, VarArrayOf([Null]))], '1 = 0', '');
+  CheckSelect([TCriterion.Create('QTY', coIN, VarArrayOf([Null, 2]))], 'QTY IN (:p0_1)', 'p0_1=2;');
+  // The other conditions stay in place.
+  CheckSelect([TCriterion.Create('NAME', coEqual, 'a'), TCriterion.Create('QTY', coIN, '')],
+    'NAME = :p0 AND 1 = 0', 'p0=a;');
+end;
+
+procedure TSqlSelectTests.CheckInRefused(const AColumn: string; const AValue: Variant);
+var
+  LCriteria: TList<TCriterion>;
+begin
+  LCriteria := CreateCriteria([TCriterion.Create(AColumn, coIN, AValue)]);
+  try
+    Assert.WillRaise(
+      procedure
+      begin
+        FScripts.GenerateSelect(TSqlEvent, LCriteria, nil, 0);
+      end,
+      EBridgeConnectionError, AColumn);
+  finally
+    LCriteria.Free;
+  end;
+end;
+
+procedure TSqlSelectTests.In_InvalidText_Raises;
+begin
+  CheckInRefused('OTHER', '''not closed');
+  CheckInRefused('OTHER', '''a'' b');
+  CheckInRefused('ID', 'abc');
+  CheckInRefused('ID', '1.5');
+  CheckInRefused('ID', '1) OR (1 = 1');
+  CheckInRefused('ID', 'SELECT ID FROM SQL_ITEM');
+  CheckInRefused('ACTIVE', 'maybe');
+  CheckInRefused('TOTAL', '1,5a');
+  CheckInRefused('HAPPENED_AT', '31/12/2026');
+  CheckInRefused('ID', VarArrayOf([1, VarArrayOf([2])]));
+end;
+
+procedure TSqlSelectTests.In_Value_NeverGoesIntoTheText;
+begin
+  CheckSelect([TCriterion.Create('NAME', coIN, EVIL)], 'NAME IN (:p0_1)', 'p0_1=' + EVIL + ';');
+  CheckSelect([TCriterion.Create('NAME', coIN, VarArrayOf([EVIL]))], 'NAME IN (:p0_1)', 'p0_1=' + EVIL + ';');
+end;
+
+procedure TSqlSelectTests.In_Group_HasNoRepeatedParameter;
+begin
+  CheckSelect([
+    TCriterion.Create('PRICE', coBetween, 1, 9),
+    TCriterion.Create(ctOpenGroup),
+    TCriterion.Create('QTY', coIN, '1,2'),
+    TCriterion.Create('NAME', coIN, 'a,b', loOR),
+    TCriterion.Create('QTY', coEqual, 7, loOR),
+    TCriterion.Create(ctCloseGroup),
+    TCriterion.Create('QTY', coIN, VarArrayOf([3]))],
+    'PRICE BETWEEN :p0_1 AND :p0_2 AND (QTY IN (:p1_1, :p1_2) OR NAME IN (:p2_1, :p2_2) OR QTY = :p3) ' +
+    'AND QTY IN (:p4_1)',
+    'p0_1=1;p0_2=9;p1_1=1;p1_2=2;p2_1=a;p2_2=b;p3=7;p4_1=3;');
+end;
+
+function TSqlSelectTests.InParams(AClass: TClass; const AColumn: string; const AValue: Variant): TParamValues;
+var
+  LCriteria: TList<TCriterion>;
+begin
+  LCriteria := CreateCriteria([TCriterion.Create(AColumn, coIN, AValue)]);
+  try
+    Result := FScripts.GenerateSelect(AClass, LCriteria, nil, 0).ParamValues;
+  finally
+    LCriteria.Free;
+  end;
+end;
+
+procedure TSqlSelectTests.CheckInTypes(AClass: TClass; const AColumn: string; const AValue: Variant;
+  const ATypes: TArray<TVarType>);
+var
+  LParams: TParamValues;
+  I: Integer;
+begin
+  LParams := InParams(AClass, AColumn, AValue);
+  Assert.AreEqual(Integer(Length(ATypes)), Integer(Length(LParams)), AColumn);
+  for I := 0 to High(ATypes) do
+    Assert.AreEqual(Integer(ATypes[I]), Integer(VarType(LParams[I].Value)), AColumn + ' ' + IntToStr(I));
+end;
+
+procedure TSqlSelectTests.In_Parameters_FollowTheTypeOfTheColumn;
+var
+  LParams: TParamValues;
+begin
+  // A database such as PostgreSQL refuses to compare an integer with a text.
+  CheckInTypes(TSqlItem, 'QTY', '1,''2''', [varInteger, varInteger]);
+  CheckInTypes(TSqlItem, 'qty', VarArrayOf(['1', 2]), [varInteger, varInteger]);
+  CheckInTypes(TSqlEvent, 'ID', '1,5000000000', [varInteger, varInt64]);
+  CheckInTypes(TSqlItem, 'PRICE', '1.5,2', [varDouble, varDouble]);
+  CheckInTypes(TSqlEvent, 'TOTAL', '1.5', [varCurrency]);
+  CheckInTypes(TSqlEvent, 'ACTIVE', 'true,0', [varBoolean, varBoolean]);
+  CheckInTypes(TSqlItem, 'NAME', '1,2', [varUString, varUString]);
+  CheckInTypes(TSqlItem, 'NAME', VarArrayOf([1]), [varUString]);
+  CheckInTypes(TSqlEvent, 'STARTS_AT', '''10:30:00''', [varDate]);
+
+  LParams := InParams(TSqlEvent, 'HAPPENED_AT', '''2026-12-31'',2026-12-31 23:59:58,2026-12-31T23:59:58');
+  Assert.AreEqual(3, Integer(Length(LParams)));
+  Assert.AreEqual(Integer(varDate), Integer(VarType(LParams[0].Value)));
+  Assert.IsTrue(SameDateTime(EncodeDate(2026, 12, 31), VarToDateTime(LParams[0].Value)), 'date');
+  Assert.IsTrue(SameDateTime(EncodeDateTime(2026, 12, 31, 23, 59, 58, 0),
+    VarToDateTime(LParams[1].Value)), 'space');
+  Assert.IsTrue(SameDateTime(EncodeDateTime(2026, 12, 31, 23, 59, 58, 0),
+    VarToDateTime(LParams[2].Value)), 'T');
+end;
+
+procedure TSqlSelectTests.In_UnknownColumn_FollowsTheQuotes;
+begin
+  // Without the type of the column the text means what it meant in the SQL.
+  CheckInTypes(TSqlItem, 'X.CODE', '1,''2'',3.5,ab,$F', [varInteger, varUString, varDouble, varUString, varUString]);
+  CheckInTypes(TSqlItem, 'X.CODE', VarArrayOf(['1', 2]), [varUString, varInteger]);
+end;
+
+procedure TSqlSelectTests.In_Cursor_UsesOneParameterPerValue;
+begin
+  CheckCursor(CursorSelect(TSqlItem, FItem, [],
+    [TCriterion.Create('QTY', coIN, '1,2'), TCriterion.Create('NAME', 'in', VarArrayOf([EVIL]), loOR)]),
+    'SELECT * FROM SQL_ITEM WHERE (QTY IN (:f0_1, :f0_2) OR NAME IN (:f1_1)) AND ((ID > :c2)) ORDER BY ID ASC',
+    'f0_1=1;f0_2=2;f1_1=' + EVIL + ';c2=7;');
+  CheckCursor(CursorSelect(TSqlItem, nil, [], [TCriterion.Create('QTY', coIN, '')]),
+    'SELECT * FROM SQL_ITEM WHERE 1 = 0 ORDER BY ID ASC', '');
 end;
 
 function TSqlSelectTests.CursorSelect(AClass: TClass; ALastItem: TObject;

@@ -411,10 +411,10 @@ O projeto `Tests/UnitTests/BridgeFramework.Tests.dproj` reune os testes DUnitX. 
 | `Bridge.Tests.SqlGenerator` | Texto e parametros de INSERT, UPDATE, PATCH, DELETE, criterios e cursor |
 | `Bridge.Tests.Validation` | Campos obrigatorios, tamanhos e faixas |
 | `Bridge.Tests.RttiHelper` | Construtores, propriedades e interfaces por RTTI |
-| `Bridge.Tests.Json` | Tipos, nulos, `[JsonIgnore]`, `[ProtectedField]` e relacionamentos |
+| `Bridge.Tests.Json` | Tipos, nulos, `[JsonIgnore]`, `[ProtectedField]`, subclasses de entidade e relacionamentos |
 | `Bridge.Tests.ColumnTypes` | Tipos de coluna, `Variant` e `[NullIfZero]` |
 
-As units `Bridge.Tests.Rest*` testam a API por HTTP, com SQLite em memoria.
+As units `Bridge.Tests.Rest*` testam a API por HTTP, com SQLite em memoria. `Bridge.Tests.SafeSql` executa o criterio `IN` e as gravacoes sem `[Id]` em SQLite, sem rede.
 
 ---
 
