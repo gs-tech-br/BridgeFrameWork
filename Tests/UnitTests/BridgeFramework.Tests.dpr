@@ -34,7 +34,9 @@ uses
   Bridge.Tests.ProbeConnection in '..\Common\Bridge.Tests.ProbeConnection.pas',
   Bridge.Tests.Pool in 'Bridge.Tests.Pool.pas',
   Bridge.Tests.Async in 'Bridge.Tests.Async.pas',
-  Bridge.Tests.Concurrency in 'Bridge.Tests.Concurrency.pas';
+  Bridge.Tests.Concurrency in 'Bridge.Tests.Concurrency.pas',
+  Bridge.Tests.OfflineConnections in '..\Common\Bridge.Tests.OfflineConnections.pas',
+  Bridge.Tests.Dialects in 'Bridge.Tests.Dialects.pas';
 
 {$R *.res}
 

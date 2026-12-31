@@ -94,6 +94,8 @@
         <DCCReference Include="Bridge.Tests.Pool.pas"/>
         <DCCReference Include="Bridge.Tests.Async.pas"/>
         <DCCReference Include="Bridge.Tests.Concurrency.pas"/>
+        <DCCReference Include="..\Common\Bridge.Tests.OfflineConnections.pas"/>
+        <DCCReference Include="Bridge.Tests.Dialects.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
