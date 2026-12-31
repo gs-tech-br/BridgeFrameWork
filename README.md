@@ -522,6 +522,9 @@ Os testes marcados com `[Ignore]` descrevem defeitos conhecidos cuja correcao mu
 *   Oracle e Firebird: os lotes encontram as colunas de uma tabela cujo nome esta em minusculas no `[Entity]`.
 *   Firebird: o conector usa o driver `FB` do FireDAC. Antes incluia so o do InterBase, e a conexao falhava com `Driver [FB] is not registered`.
 *   A paginacao por cursor aceita criterios com grupos (`ctOpenGroup` e `ctCloseGroup`).
+*   Lotes, paginacao por cursor e Query Builder enviam texto como Unicode, como as gravacoes individuais. Antes, um caractere fora da pagina de codigo do Windows virava `?`.
+*   PostgreSQL: `Currency` e enviado como `NUMERIC`, e nao mais como `MONEY`. Antes, o filtro e a paginacao por uma coluna `NUMERIC` falhavam, e a gravacao guardava so duas casas decimais.
+*   PostgreSQL: um criterio com texto sobre uma coluna de outro tipo (Boolean, data ou valor) e recusado pelo servidor, exceto no `IN`. Informe o valor no tipo da coluna.
 *   Os lotes nao aceitam tabela com esquema no nome em nenhum banco.
 
 ### Conexoes e concorrencia
