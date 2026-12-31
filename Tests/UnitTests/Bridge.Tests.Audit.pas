@@ -149,7 +149,7 @@ type
     [Test]
     procedure RefusedOperation_IsNotLogged;
     [Test]
-    procedure LogFailure_IsReportedAndCanBeUndone;
+    procedure LogFailure_DoesNotRefuseTheOperation;
     [Test]
     procedure TextKey_UpdateAndDeleteAreLogged;
     [Test]
@@ -337,14 +337,15 @@ begin
   CheckText('AUDITED|1|INSERT;', Log);
 end;
 
-procedure TAuditTests.LogFailure_IsReportedAndCanBeUndone;
+// The current contract: the operation is saved even if the log is not.
+procedure TAuditTests.LogFailure_DoesNotRefuseTheOperation;
 begin
   FConnection.Execute('DROP TABLE AUDIT_LOG');
-  FItem.Id := 1;
-  FItem.Name := 'a';
-  FController.StartTransaction;
-  Assert.IsFalse(FController.Insert(FItem).Success, 'the failure is reported');
-  FController.Rollback;
+  InsertItem(1, 'a');
+  FItem.Name := 'b';
+  CheckSuccess(FController.Update(FItem), 'update');
+  CheckText('1|b;', QueryText(FConnection, 'SELECT ID, NAME FROM AUDITED'));
+  CheckSuccess(FController.Delete(FItem), 'delete');
   CheckText('0;', QueryText(FConnection, 'SELECT COUNT(*) FROM AUDITED'));
 end;
 

@@ -900,6 +900,7 @@ end;
 
 procedure TDatabaseTypeTests.Accents_AreKept;
 var
+  LQuery: TFDQuery;
   LItem: TDbTypes;
   LCriteria: TList<TCriterion>;
   LList: TObjectList<TDbTypes>;
@@ -921,6 +922,13 @@ begin
     LCriteria.Add(TCriterion.Create('NAME', coEqual, ACCENTS));
     Assert.IsTrue(FController.LoadAll<TDbTypes>(LList, LCriteria), 'filter');
     Assert.AreEqual(1, LList.Count);
+
+    LQuery := FConnection.Find('DB_TYPES', LCriteria);
+    try
+      Assert.IsFalse(LQuery.IsEmpty, 'Find by table');
+    finally
+      LQuery.Free;
+    end;
   finally
     LList.Free;
     LCriteria.Free;

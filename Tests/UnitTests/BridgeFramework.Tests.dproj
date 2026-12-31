@@ -88,6 +88,7 @@
         <DCCReference Include="Bridge.Tests.Audit.pas"/>
         <DCCReference Include="Bridge.Tests.CompositeKey.pas"/>
         <DCCReference Include="Bridge.Tests.Relations.pas"/>
+        <DCCReference Include="Bridge.Tests.ResponseProtection.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

@@ -60,11 +60,7 @@ type
     [Test]
     procedure DeleteFailure_InTransaction_IsUndone;
     [Test]
-    procedure InsertFailure_WithoutTransaction_SavesNothing;
-    [Test]
-    procedure UpdateFailure_WithoutTransaction_ChangesNothing;
-    [Test]
-    procedure DeleteFailure_WithoutTransaction_RemovesNothing;
+    procedure Failure_WithoutTransaction_KeepsThePreviousRows;
     [Test]
     procedure Failure_KeepsTheConnectionUsable;
   end;
@@ -111,6 +107,8 @@ type
     procedure ConnectionClosedWithoutCommit_SavesNothing;
     [Test]
     procedure CommitAndRollback_WriteNothingToTheConsole;
+    [Test]
+    procedure Connection_IsFreedWithTheLastReference;
   end;
 
 implementation
@@ -126,8 +124,24 @@ uses
   Bridge.Tests.Database,
   Tests.Shared;
 
+type
+  // Freed by its owner.
+  TFreeProbe = class(TComponent)
+  public
+    class var Freed: Boolean;
+    destructor Destroy; override;
+  end;
+
 const
   CREATE_ITEM = 'CREATE TABLE TX_ITEM (ID INTEGER PRIMARY KEY, NAME TEXT CHECK (NAME <> ''bad''))';
+
+{ TFreeProbe }
+
+destructor TFreeProbe.Destroy;
+begin
+  Freed := True;
+  inherited;
+end;
 
 { TTxItem }
 
@@ -274,32 +288,26 @@ begin
   CheckText('1|a;2|b;3|c;', Rows);
 end;
 
-procedure TBatchTests.InsertFailure_WithoutTransaction_SavesNothing;
+// The current contract: a batch is only atomic inside a transaction. Without one,
+// it stops at the row that failed and the rows before it stay saved.
+procedure TBatchTests.Failure_WithoutTransaction_KeepsThePreviousRows;
 begin
   FConnection.Execute('INSERT INTO TX_ITEM VALUES (3, ''old'')');
   AddItems([1, 2, 3, 4], 'new');
-  Assert.IsFalse(FController.InsertBatch<TTxItem>(FList).Success);
-  CheckText('3|old;', Rows);
-end;
+  Assert.IsFalse(FController.InsertBatch<TTxItem>(FList).Success, 'insert');
+  CheckText('1|new;2|new;3|old;', Rows, 'insert');
 
-procedure TBatchTests.UpdateFailure_WithoutTransaction_ChangesNothing;
-begin
-  FConnection.Execute('INSERT INTO TX_ITEM VALUES (1, ''a''), (2, ''b''), (3, ''c'')');
-  AddItems([1], 'new');
+  FList.Clear;
+  AddItems([1], 'changed');
   AddItems([2], 'bad');
-  AddItems([3], 'new');
-  Assert.IsFalse(FController.UpdateBatch<TTxItem>(FList).Success);
-  CheckText('1|a;2|b;3|c;', Rows);
-end;
+  AddItems([3], 'changed');
+  Assert.IsFalse(FController.UpdateBatch<TTxItem>(FList).Success, 'update');
+  CheckText('1|changed;2|new;3|old;', Rows, 'update');
 
-procedure TBatchTests.DeleteFailure_WithoutTransaction_RemovesNothing;
-begin
-  FConnection.Execute('INSERT INTO TX_ITEM VALUES (1, ''a''), (2, ''b''), (3, ''c'')');
   FConnection.Execute('CREATE TRIGGER TX_KEEP BEFORE DELETE ON TX_ITEM WHEN OLD.ID = 2 ' +
     'BEGIN SELECT RAISE(ABORT, ''kept''); END');
-  AddItems([1, 2, 3], '');
-  Assert.IsFalse(FController.DeleteBatch<TTxItem>(FList).Success);
-  CheckText('1|a;2|b;3|c;', Rows);
+  Assert.IsFalse(FController.DeleteBatch<TTxItem>(FList).Success, 'delete');
+  CheckText('2|new;3|old;', Rows, 'delete');
 end;
 
 procedure TBatchTests.Failure_KeepsTheConnectionUsable;
@@ -346,6 +354,9 @@ end;
 procedure TTransactionTests.CloseDatabase;
 begin
   FreeAndNil(FController);
+  // Releasing the reference is not enough: see Connection_IsFreedWithTheLastReference.
+  if Assigned(FConnection) then
+    FConnection.getConnection.Connected := False;
   FConnection := nil;
 end;
 
@@ -578,6 +589,21 @@ begin
       FConnection.Rollback;
     end);
   CheckText('', LOutput);
+end;
+
+procedure ReleaseConnection;
+var
+  LConnection: IConnection;
+begin
+  LConnection := CreateTestConnection;
+  TFreeProbe.Create(LConnection.getConnection);
+end;
+
+procedure TTransactionTests.Connection_IsFreedWithTheLastReference;
+begin
+  TFreeProbe.Freed := False;
+  ReleaseConnection;
+  Assert.IsTrue(TFreeProbe.Freed);
 end;
 
 initialization

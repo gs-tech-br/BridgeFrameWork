@@ -454,6 +454,7 @@ As units abaixo executam SQL em SQLite, em memoria ou em arquivo temporario, sem
 | `Bridge.Tests.Audit` | `[Audit]` em insert, update e delete, e o rollback junto com a operacao |
 | `Bridge.Tests.CompositeKey` | Isolamento entre empresas com `[CompositeKey]` |
 | `Bridge.Tests.Relations` | `TLazy`, `[BelongsTo]`, `[HasMany]` e registro de controllers |
+| `Bridge.Tests.ResponseProtection` | Cache de privilegios, acesso aos campos, cursor e o resolvedor que le as tabelas `BRIDGE_*` |
 
 ---
 

@@ -28,7 +28,8 @@ uses
   Bridge.Tests.Transactions in 'Bridge.Tests.Transactions.pas',
   Bridge.Tests.Audit in 'Bridge.Tests.Audit.pas',
   Bridge.Tests.CompositeKey in 'Bridge.Tests.CompositeKey.pas',
-  Bridge.Tests.Relations in 'Bridge.Tests.Relations.pas';
+  Bridge.Tests.Relations in 'Bridge.Tests.Relations.pas',
+  Bridge.Tests.ResponseProtection in 'Bridge.Tests.ResponseProtection.pas';
 
 {$R *.res}
 
