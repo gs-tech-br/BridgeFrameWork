@@ -300,6 +300,9 @@ end;
 > [!TIP]
 > O `InsertBatch` usa prepared statements para executar o SQL apenas uma vez e fazer bind de parametros a cada iteracao.
 
+> [!WARNING]
+> Os lotes so sao atomicos dentro de uma transacao. Sem ela, uma falha no meio mantem as linhas anteriores gravadas. `UpdateBatch` e `DeleteBatch` filtram apenas pelo `[Id]`, sem o `[CompositeKey]`, e os lotes, o PATCH e o `Restore` nao geram auditoria.
+
 ---
 
 ## \\u1F4DA Documentacao
@@ -457,6 +460,16 @@ As units abaixo executam SQL em SQLite, em memoria ou em arquivo temporario, sem
 | `Bridge.Tests.ResponseProtection` | Cache de privilegios, acesso aos campos, cursor e o resolvedor que le as tabelas `BRIDGE_*` |
 
 Os testes marcados com `[Ignore]` descrevem defeitos conhecidos cuja correcao muda o comportamento publico. O motivo esta no proprio atributo.
+
+### Correcoes na persistencia
+
+*   `[Audit]`: `Update` e `Delete` funcionam com `[Id]` de texto e com entidades que tem relacionamentos. O valor antigo vem da linha da propria empresa (`[CompositeKey]`), e o `Delete` nao chama mais `GetCustomId`.
+*   `TLazy` e `TLazyList`: o objeto e a lista carregados passam pelo proprio construtor, `[BelongsTo]` aceita chave de texto e `SetLoader` libera a lista anterior.
+*   `Count` conta todas as linhas, e nao so as 50 primeiras.
+*   Filtros de texto sao enviados como Unicode.
+*   `LoadPaged` e `ExistsFieldValue` nao deixam mais objetos na memoria.
+*   Criar um `TController<T>` com uma conexao nao abre mais a conexao padrao.
+*   `Commit` e `Rollback` nao escrevem mais no console.
 
 ---
 

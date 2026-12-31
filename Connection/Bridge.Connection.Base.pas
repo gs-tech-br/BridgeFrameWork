@@ -256,7 +256,9 @@ begin
       LFDParam.Value := LParam.Value
     // Bind all Delphi string kinds as Unicode. Letting FireDAC infer this from
     // a Variant may choose an ANSI parameter on Linux, corrupting UTF-8 text.
-    else if LParam.TypeKind in [tkString, tkLString, tkWString, tkUString] then
+    // The criteria do not inform the kind: tkUnknown.
+    else if (LParam.TypeKind in [tkString, tkLString, tkWString, tkUString]) or
+       ((LParam.TypeKind = tkUnknown) and VarIsStr(LParam.Value)) then
       LFDParam.AsWideString := VarToStr(LParam.Value)
     // Para TDateTime (varDate), usar AsDateTime evita ambiguidade com varDouble.
     else if VarType(LParam.Value) = varDate then
@@ -334,7 +336,9 @@ begin
         Result.ParamByName(LParamName + '_2').Value := LCriteriaItem.Value2;
       end
       else if SameText(LOperator, 'LIKE') then
-        Result.ParamByName(LParamName).Value := '%' + VarToStr(LCriteriaItem.Value) + '%'
+        Result.ParamByName(LParamName).AsWideString := '%' + VarToStr(LCriteriaItem.Value) + '%'
+      else if VarIsStr(LCriteriaItem.Value) then
+        Result.ParamByName(LParamName).AsWideString := VarToStr(LCriteriaItem.Value)
       else
         Result.ParamByName(LParamName).Value := LCriteriaItem.Value;
     end;
@@ -450,7 +454,6 @@ end;
 
 procedure TBaseConnection.Commit;
 begin
-  Writeln('DEBUG: TBaseConnection.Commit called. InTransaction=' + BoolToStr(InTransaction, True));
   if not InTransaction then
     raise EBridgeConnectionError.Create('No active transaction to commit');
 
@@ -470,7 +473,6 @@ end;
 
 procedure TBaseConnection.Rollback;
 begin
-  Writeln('DEBUG: TBaseConnection.Rollback called. InTransaction=' + BoolToStr(InTransaction, True));
   if not InTransaction then
     Exit;
 

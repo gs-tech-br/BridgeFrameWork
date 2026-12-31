@@ -198,6 +198,7 @@ end;
 
 procedure TLazyList<T>.SetLoader(ALoadFunc: TFunc<Variant, TObjectList<T>>; AParentKeyValue: Variant);
 begin
+  FreeAndNil(FList);
   FLoadFunc := ALoadFunc;
   FLoadFuncObject := nil;
   FParentKeyValue := AParentKeyValue;
@@ -206,6 +207,7 @@ end;
 
 procedure TLazyList<T>.SetLoaderObject(ALoadFunc: TFunc<Variant, TObject>; AParentKeyValue: Variant);
 begin
+  FreeAndNil(FList);
   FLoadFunc := nil;
   FLoadFuncObject := ALoadFunc;
   FParentKeyValue := AParentKeyValue;
