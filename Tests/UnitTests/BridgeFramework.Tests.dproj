@@ -89,6 +89,11 @@
         <DCCReference Include="Bridge.Tests.CompositeKey.pas"/>
         <DCCReference Include="Bridge.Tests.Relations.pas"/>
         <DCCReference Include="Bridge.Tests.ResponseProtection.pas"/>
+        <DCCReference Include="..\Common\Bridge.Tests.Threads.pas"/>
+        <DCCReference Include="..\Common\Bridge.Tests.ProbeConnection.pas"/>
+        <DCCReference Include="Bridge.Tests.Pool.pas"/>
+        <DCCReference Include="Bridge.Tests.Async.pas"/>
+        <DCCReference Include="Bridge.Tests.Concurrency.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>
