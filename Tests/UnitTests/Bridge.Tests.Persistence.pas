@@ -199,6 +199,10 @@ type
     [Test]
     procedure DateTime_IsStoredAsDate;
     [Test]
+    [TestCase('Ascending', 'False,1;2;3;')]
+    [TestCase('Descending', 'True,3;2;1;')]
+    procedure DateTime_InTheCursor_ReadsEveryPage(ADescending: Boolean; const AExpected: string);
+    [Test]
     procedure DateAndTime_KeepTheValue;
     [Test]
     procedure DateAndTime_InBatches_KeepTheValue;
@@ -846,6 +850,44 @@ begin
     CheckText('2026-12-31 13:45:59;',
       QueryText(FConnection, 'SELECT CAST(datetime(CREATED_AT) AS TEXT) FROM DB_TYPES'));
   finally
+    LItem.Free;
+  end;
+end;
+
+procedure TDatabaseTypeTests.DateTime_InTheCursor_ReadsEveryPage(ADescending: Boolean; const AExpected: string);
+var
+  LItem, LLast: TDbTypes;
+  LList: TObjectList<TDbTypes>;
+  LIds: string;
+  I: Integer;
+begin
+  LItem := TDbTypes.Create;
+  LList := TObjectList<TDbTypes>.Create;
+  LLast := nil;
+  try
+    for I := 1 to 3 do
+    begin
+      Fill(LItem);
+      LItem.CreatedAt := EncodeDateTime(2026, I, 31 - I * 3, 13, 45, 59, 0);
+      CheckSuccess(FController.Insert(LItem));
+    end;
+
+    LIds := '';
+    for I := 1 to 4 do
+    begin
+      LList.Clear;
+      CheckSuccess(FController.LoadNext<TDbTypes>(LList, LLast, 1,
+        [TOrderByItem.Create('CreatedAt', ADescending)]));
+      if LList.Count = 0 then
+        Break;
+      LIds := LIds + LList[0].Id.ToString + ';';
+      LLast.Free;
+      LLast := LList.Extract(LList[0]);
+    end;
+    CheckText(AExpected, LIds);
+  finally
+    LLast.Free;
+    LList.Free;
     LItem.Free;
   end;
 end;
