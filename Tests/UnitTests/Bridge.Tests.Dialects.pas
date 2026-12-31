@@ -185,6 +185,7 @@ type
     function Credentials: IConnectionCredentialsProvider; override;
     function InsertText(const ATable, AFields, AValues, AKey: string): string; override;
     function CatalogName(const AName: string): string; override;
+    function DriverErrorText: string; override;
   end;
 
   [TestFixture]
@@ -739,6 +740,12 @@ begin
 end;
 
 { TPostgresDialectTests }
+
+// The library stays loaded after the tests with a real server.
+function TPostgresDialectTests.DriverErrorText: string;
+begin
+  Result := '[PG]';
+end;
 
 function TPostgresDialectTests.NewConnection: IConnection;
 begin
