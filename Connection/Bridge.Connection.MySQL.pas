@@ -17,6 +17,7 @@ uses
   FireDAC.Phys.MySQLDef,
   FireDAC.Stan.Async,
   FireDAC.Stan.Def,
+  FireDAC.Stan.Option,
   FireDAC.Stan.Param,
   FireDAC.Stan.Pool,
   Bridge.Connection.Base,
@@ -76,6 +77,8 @@ end;
 
 destructor TConnectionMySQL.Destroy;
 begin
+  // The connection uses the driver until it closes.
+  FreeAndNil(FConnection);
   FDriverLink.Free;
   inherited;
 end;
@@ -97,14 +100,21 @@ end;
 function TConnectionMySQL.CreateConnection: TFDConnection;
 begin
   Result := TFDConnection.Create(nil);
-  Result.DriverName := 'MySQL';
-  Result.Params.Values['Server'] := FCredentials.GetServer;
-  Result.Params.Values['Port'] := FCredentials.GetPort;
-  Result.Params.Database := FCredentials.GetDatabase;
-  Result.Params.UserName := FCredentials.GetUserName;
-  Result.Params.Password := FCredentials.GetPassword;
-  Result.LoginPrompt := False;
-  Result.Connected := True;
+  try
+    Result.DriverName := 'MySQL';
+    Result.Params.Values['Server'] := FCredentials.GetServer;
+    Result.Params.Values['Port'] := FCredentials.GetPort;
+    Result.Params.Database := FCredentials.GetDatabase;
+    Result.Params.UserName := FCredentials.GetUserName;
+    Result.Params.Password := FCredentials.GetPassword;
+    Result.LoginPrompt := False;
+    // FireDAC would commit a transaction left open.
+    Result.TxOptions.DisconnectAction := xdRollback;
+    Result.Connected := True;
+  except
+    Result.Free;
+    raise;
+  end;
 end;
 
 function TConnectionMySQL.getColumns(const ATable: string): TStringList;

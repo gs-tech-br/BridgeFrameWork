@@ -145,7 +145,7 @@ begin
   else
     FSQLGenerator := TBaseSQLGenerator.Create; // Default fallback
 
-  FMetaDataGenerator := TMetaDataScriptGenerator.Create(Self);
+  FMetaDataGenerator := TMetaDataScriptGenerator.CreateOwned(Self);
   FCacheColumns := TObjectDictionary<string, TStringList>.Create([doOwnsValues]);
   FCachePK := TDictionary<string, string>.Create;
 end;

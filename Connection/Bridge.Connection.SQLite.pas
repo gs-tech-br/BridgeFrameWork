@@ -17,6 +17,7 @@ uses
   FireDAC.Phys.SQLiteDef,
   FireDAC.Stan.Async,
   FireDAC.Stan.Def,
+  FireDAC.Stan.Option,
   FireDAC.Stan.Param,
   FireDAC.Stan.Pool,
   Bridge.Connection.Base,
@@ -75,6 +76,8 @@ end;
 
 destructor TConnectionSQLite.Destroy;
 begin
+  // The connection uses the driver until it closes.
+  FreeAndNil(FConnection);
   FDriverLink.Free;
   inherited;
 end;
@@ -96,10 +99,17 @@ end;
 function TConnectionSQLite.CreateConnection: TFDConnection;
 begin
   Result := TFDConnection.Create(nil);
-  Result.DriverName := 'SQLite';
-  Result.Params.Database := FCredentials.GetDatabase;
-  Result.LoginPrompt := False;
-  Result.Connected := True;
+  try
+    Result.DriverName := 'SQLite';
+    Result.Params.Database := FCredentials.GetDatabase;
+    Result.LoginPrompt := False;
+    // FireDAC would commit a transaction left open.
+    Result.TxOptions.DisconnectAction := xdRollback;
+    Result.Connected := True;
+  except
+    Result.Free;
+    raise;
+  end;
 end;
 
 function TConnectionSQLite.getColumns(const ATable: string): TStringList;

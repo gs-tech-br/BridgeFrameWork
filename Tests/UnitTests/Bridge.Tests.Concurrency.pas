@@ -66,6 +66,8 @@ type
     [Test]
     procedure MetaData_ClearCache_FreesTheMetaData;
     [Test]
+    procedure MetaData_ClearCache_WhileOthersRead;
+    [Test]
     procedure Registry_ManyThreads_ReceiveTheirOwnConnection;
     [Test]
     procedure RttiHelper_ManyThreads_CreateObjects;
@@ -266,6 +268,21 @@ begin
     begin
       TMetaDataManager.Instance.ClearCache;
       TMetaDataManager.Instance.GetMetaData(TSharedItem);
+    end);
+end;
+
+procedure TSharedCacheTests.MetaData_ClearCache_WhileOthersRead;
+begin
+  RunTogether(THREADS,
+    procedure(AIndex: Integer)
+    var
+      I: Integer;
+    begin
+      for I := 1 to 1000 do
+        if AIndex = 0 then
+          TMetaDataManager.Instance.ClearCache
+        else
+          Require(TMetaDataManager.Instance.ResolveColumnName(TSharedItem, 'Name') = 'ITEM_NAME', 'column');
     end);
 end;
 

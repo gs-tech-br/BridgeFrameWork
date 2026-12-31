@@ -17,6 +17,7 @@ uses
   FireDAC.Phys.PGDef,
   FireDAC.Stan.Async,
   FireDAC.Stan.Def,
+  FireDAC.Stan.Option,
   FireDAC.Stan.Param,
   FireDAC.Stan.Pool,
   Bridge.Connection.Base,
@@ -76,6 +77,8 @@ end;
 
 destructor TConnectionPostgres.Destroy;
 begin
+  // The connection uses the driver until it closes.
+  FreeAndNil(FConnection);
   FDriverLink.Free;
   inherited;
 end;
@@ -97,16 +100,23 @@ end;
 function TConnectionPostgres.CreateConnection: TFDConnection;
 begin
   Result := TFDConnection.Create(nil);
-  Result.DriverName := 'PG';
-  Result.Params.Values['Server'] := FCredentials.GetServer;
-  Result.Params.Values['Port'] := FCredentials.GetPort;
-  Result.Params.Database := FCredentials.GetDatabase;
-  Result.Params.UserName := FCredentials.GetUserName;
-  Result.Params.Password := FCredentials.GetPassword;
-  Result.Params.Values['CharacterSet'] := 'UTF8';
-  Result.LoginPrompt := False;
-  Result.Connected := True;
-  Result.ExecSQL('SET client_encoding TO ''UTF8''');
+  try
+    Result.DriverName := 'PG';
+    Result.Params.Values['Server'] := FCredentials.GetServer;
+    Result.Params.Values['Port'] := FCredentials.GetPort;
+    Result.Params.Database := FCredentials.GetDatabase;
+    Result.Params.UserName := FCredentials.GetUserName;
+    Result.Params.Password := FCredentials.GetPassword;
+    Result.Params.Values['CharacterSet'] := 'UTF8';
+    Result.LoginPrompt := False;
+    // FireDAC would commit a transaction left open.
+    Result.TxOptions.DisconnectAction := xdRollback;
+    Result.Connected := True;
+    Result.ExecSQL('SET client_encoding TO ''UTF8''');
+  except
+    Result.Free;
+    raise;
+  end;
 end;
 
 function TConnectionPostgres.getColumns(const ATable: string): TStringList;

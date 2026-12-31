@@ -76,6 +76,8 @@ type
     class var FSubjectProvider: IBridgePrivilegeSubjectProvider;
     class var FPrivilegeResolver: IBridgePrivilegeResolver;
     class var FPrivilegeCache: TObjectDictionary<string, TObject>;
+    // Changes with every invalidation: what was read before it is not cached.
+    class var FCacheGeneration: Integer;
 
     class constructor Initialize;
     class destructor Finalize;
@@ -84,7 +86,7 @@ type
     class function GetPrivilegesForCurrentSubject: TArray<string>;
     class function HasPrivilege(const APrivilegeCode: string): Boolean;
     class procedure StorePrivilegesInCache(const ACacheKey: string;
-      const APrivileges: TArray<string>);
+      const APrivileges: TArray<string>; AGeneration: Integer);
     class function TryGetCachedPrivileges(const ACacheKey: string;
       out APrivileges: TArray<string>): Boolean;
     class procedure ApplyDeniedField(AObject: TJSONObject;
@@ -384,9 +386,18 @@ end;
 
 class procedure TBridgeResponseProtectionManager.SetPrivilegeResolver(
   AResolver: IBridgePrivilegeResolver);
+var
+  LPrevious: IBridgePrivilegeResolver;
 begin
-  ClearCache;
-  FPrivilegeResolver := AResolver;
+  TMonitor.Enter(FLock);
+  try
+    // Released only after the lock.
+    LPrevious := FPrivilegeResolver;
+    FPrivilegeResolver := AResolver;
+    ClearCache;
+  finally
+    TMonitor.Exit(FLock);
+  end;
 end;
 
 class procedure TBridgeResponseProtectionManager.UseHeaderSubjectProvider;
@@ -415,6 +426,7 @@ class procedure TBridgeResponseProtectionManager.ClearCache;
 begin
   TMonitor.Enter(FLock);
   try
+    Inc(FCacheGeneration);
     if Assigned(FPrivilegeCache) then
       FPrivilegeCache.Clear;
   finally
@@ -433,6 +445,7 @@ begin
 
   TMonitor.Enter(FLock);
   try
+    Inc(FCacheGeneration);
     if not Trim(ATenantId).IsEmpty then
     begin
       FPrivilegeCache.Remove(LKey);
@@ -600,6 +613,8 @@ class function TBridgeResponseProtectionManager.GetPrivilegesForCurrentSubject: 
 var
   LSubject: TBridgePrivilegeSubject;
   LCacheKey: string;
+  LResolver: IBridgePrivilegeResolver;
+  LGeneration: Integer;
 begin
   SetLength(Result, 0);
   LSubject := CurrentSubject;
@@ -610,10 +625,18 @@ begin
   if TryGetCachedPrivileges(LCacheKey, Result) then
     Exit;
 
-  if Assigned(FPrivilegeResolver) then
-    Result := FPrivilegeResolver.GetPrivileges(LSubject);
+  TMonitor.Enter(FLock);
+  try
+    LResolver := FPrivilegeResolver;
+    LGeneration := FCacheGeneration;
+  finally
+    TMonitor.Exit(FLock);
+  end;
 
-  StorePrivilegesInCache(LCacheKey, Result);
+  if Assigned(LResolver) then
+    Result := LResolver.GetPrivileges(LSubject);
+
+  StorePrivilegesInCache(LCacheKey, Result, LGeneration);
 end;
 
 class function TBridgeResponseProtectionManager.TryGetCachedPrivileges(
@@ -647,18 +670,20 @@ begin
 end;
 
 class procedure TBridgeResponseProtectionManager.StorePrivilegesInCache(
-  const ACacheKey: string; const APrivileges: TArray<string>);
+  const ACacheKey: string; const APrivileges: TArray<string>; AGeneration: Integer);
 var
   LEntry: TBridgePrivilegeCacheEntry;
 begin
   if ACacheKey.Trim.IsEmpty or (FCacheTTLSeconds = 0) then
     Exit;
 
-  LEntry := TBridgePrivilegeCacheEntry.Create(APrivileges,
-    IncSecond(Now, FCacheTTLSeconds));
-
   TMonitor.Enter(FLock);
   try
+    if AGeneration <> FCacheGeneration then
+      Exit;
+
+    LEntry := TBridgePrivilegeCacheEntry.Create(APrivileges,
+      IncSecond(Now, FCacheTTLSeconds));
     FPrivilegeCache.Remove(ACacheKey);
     FPrivilegeCache.Add(ACacheKey, LEntry);
   finally

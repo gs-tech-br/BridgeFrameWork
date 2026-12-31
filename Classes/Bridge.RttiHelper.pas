@@ -17,11 +17,11 @@ type
   TRttiHelper = class
   private
     class var FContext: TRttiContext;
-    class var FInitialized: Boolean;
 
-    class procedure EnsureInitialized;
     class function AcceptsParams(AMethod: TRttiMethod; const AParams: TArray<TValue>): Boolean;
   public
+    // Before any thread: creating the context on demand could replace the one in use.
+    class constructor Create;
     class destructor Destroy;
 
     /// <summary>
@@ -99,17 +99,12 @@ implementation
 
 class destructor TRttiHelper.Destroy;
 begin
-  if FInitialized then
-    FContext.Free;
+  FContext.Free;
 end;
 
-class procedure TRttiHelper.EnsureInitialized;
+class constructor TRttiHelper.Create;
 begin
-  if not FInitialized then
-  begin
-    FContext := TRttiContext.Create;
-    FInitialized := True;
-  end;
+  FContext := TRttiContext.Create;
 end;
 
 class function TRttiHelper.InvokeConstructor(AClass: TClass): TObject;
@@ -143,8 +138,6 @@ var
   LParams: TArray<TValue>;
   I: Integer;
 begin
-  EnsureInitialized;
-
   LType := FContext.GetType(AClass);
   if LType = nil then
     raise Exception.CreateFmt('RTTI not available for class %s', [AClass.ClassName]);
@@ -184,8 +177,6 @@ var
   LTyped: IInterface;
   LValue: TValue;
 begin
-  EnsureInitialized;
-
   LType := FContext.GetType(AClass);
   if LType = nil then
     raise Exception.CreateFmt('RTTI not available for class %s', [AClass.ClassName]);
@@ -223,7 +214,6 @@ var
   I: Integer;
   LMatch: Boolean;
 begin
-  EnsureInitialized;
   Result := nil;
 
   LType := FContext.GetType(AClass);
@@ -264,8 +254,6 @@ class function TRttiHelper.GetProperties(AClass: TClass): TArray<TRttiProperty>;
 var
   LType: TRttiType;
 begin
-  EnsureInitialized;
-
   LType := FContext.GetType(AClass);
   if LType <> nil then
     Result := LType.GetProperties
@@ -278,7 +266,6 @@ class function TRttiHelper.GetProperty(AClass: TClass;
 var
   LType: TRttiType;
 begin
-  EnsureInitialized;
   Result := nil;
 
   LType := FContext.GetType(AClass);

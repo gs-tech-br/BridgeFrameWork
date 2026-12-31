@@ -101,6 +101,30 @@ type
 
 implementation
 
+type
+  // Frees an object when the last reference ends.
+  TObjectOwner = class(TInterfacedObject)
+  private
+    FObject: TObject;
+  public
+    constructor Create(AObject: TObject);
+    destructor Destroy; override;
+  end;
+
+{ TObjectOwner }
+
+constructor TObjectOwner.Create(AObject: TObject);
+begin
+  inherited Create;
+  FObject := AObject;
+end;
+
+destructor TObjectOwner.Destroy;
+begin
+  FObject.Free;
+  inherited;
+end;
+
 { TMetaDataManager }
 
 constructor TMetaDataManager.Create;
@@ -110,11 +134,7 @@ begin
 end;
 
 destructor TMetaDataManager.Destroy;
-var
-  LPair: TPair<TClass, TEntityMetaData>;
 begin
-  for LPair in FMetaDataCache do
-    LPair.Value.ColumnMappings.Free;
   FMetaDataCache.Free;
 
   inherited;
@@ -128,8 +148,9 @@ begin
     try
       if not Assigned(FInstance) then
       begin
-        FInstance := TMetaDataManager.Create;
+        // First the context: the other threads test FInstance without the lock.
         FContext := TRttiContext.Create;
+        FInstance := TMetaDataManager.Create;
       end;
     finally
       TMonitor.Exit(FLock);
@@ -139,18 +160,26 @@ begin
 end;
 
 function TMetaDataManager.GetMetaData(AClassType: TClass): TEntityMetaData;
+var
+  LBuilt: TEntityMetaData;
 begin
   TMonitor.Enter(FLock);
   try
+    if FMetaDataCache.TryGetValue(AClassType, Result) then
+      Exit;
+  finally
+    TMonitor.Exit(FLock);
+  end;
+
+  LBuilt := BuildMetaData(AClassType);
+
+  TMonitor.Enter(FLock);
+  try
+    // Another thread may have built the same class meanwhile: its result is kept.
     if not FMetaDataCache.TryGetValue(AClassType, Result) then
     begin
-      TMonitor.Exit(FLock);
-      try
-        Result := BuildMetaData(AClassType);
-      finally
-        TMonitor.Enter(FLock);
-      end;
-      FMetaDataCache.Add(AClassType, Result);
+      FMetaDataCache.Add(AClassType, LBuilt);
+      Result := LBuilt;
     end;
   finally
     TMonitor.Exit(FLock);
@@ -180,6 +209,7 @@ begin
 
   Result.TableName := ExtractTableName(LType);
   Result.ColumnMappings := TDictionary<string, string>.Create;
+  Result.ColumnMappingsOwner := TObjectOwner.Create(Result.ColumnMappings);
 
   Result.PrimaryKeyField := ExtractPrimaryKeyField(LType);
   if Assigned(Result.PrimaryKeyField) then
@@ -219,49 +249,44 @@ begin
   LListLength := TList<TPropertyMeta>.Create;
   LListProtected := TList<TProtectedFieldMeta>.Create;
   try
-    try
-      for LField in LType.GetFields do
+    // IsMappableField raises for unsupported [Column] types; the metadata is not cached.
+    for LField in LType.GetFields do
+    begin
+      if not LField.Name.StartsWith('F') then
+        Continue;
+
+      if IsFieldIgnored(LField, LType) then
+        Continue;
+
+      if not IsMappableField(LField, LType) then
+        Continue;
+
+      if GetFieldColumnInfo(LField, LType, LColName, LSize, LIsRequired) then
       begin
-        if not LField.Name.StartsWith('F') then
-          Continue;
+        LPropName := LField.Name.Substring(1);
 
-        if IsFieldIgnored(LField, LType) then
-          Continue;
+        LPropMeta.RttiField := LField;
+        LPropMeta.Offset := LField.Offset;
+        LPropMeta.TypeKind := LField.FieldType.TypeKind;
+        LPropMeta.ColumnName := LColName;
+        LPropMeta.MaxLength := LSize;
+        LPropMeta.IsRequired := LIsRequired;
+        LPropMeta.NullIfZero := HasFieldAttribute(LField, LType, NullIfZeroAttribute);
+        LPropMeta.IsCurrency := (LField.FieldType.TypeKind = tkFloat) and
+          (GetTypeData(LField.FieldType.Handle)^.FloatType = ftCurr);
 
-        if not IsMappableField(LField, LType) then
-          Continue;
+        LListAll.Add(LPropMeta);
+        Result.ColumnMappings.Add(LPropName, LColName);
 
-        if GetFieldColumnInfo(LField, LType, LColName, LSize, LIsRequired) then
-        begin
-          LPropName := LField.Name.Substring(1);
+        if LIsRequired then
+          LListRequired.Add(LPropMeta);
 
-          LPropMeta.RttiField := LField;
-          LPropMeta.Offset := LField.Offset;
-          LPropMeta.TypeKind := LField.FieldType.TypeKind;
-          LPropMeta.ColumnName := LColName;
-          LPropMeta.MaxLength := LSize;
-          LPropMeta.IsRequired := LIsRequired;
-          LPropMeta.NullIfZero := HasFieldAttribute(LField, LType, NullIfZeroAttribute);
-          LPropMeta.IsCurrency := (LField.FieldType.TypeKind = tkFloat) and
-            (GetTypeData(LField.FieldType.Handle)^.FloatType = ftCurr);
+        if (LSize > 0) and (LField.FieldType.TypeKind in [tkString, tkLString, tkWString, tkUString]) then
+          LListLength.Add(LPropMeta);
 
-          LListAll.Add(LPropMeta);
-          Result.ColumnMappings.Add(LPropName, LColName);
-
-          if LIsRequired then
-            LListRequired.Add(LPropMeta);
-
-          if (LSize > 0) and (LField.FieldType.TypeKind in [tkString, tkLString, tkWString, tkUString]) then
-            LListLength.Add(LPropMeta);
-
-          if ExtractProtectedFieldMeta(LField, LType, LPropMeta, LProtectedMeta) then
-            LListProtected.Add(LProtectedMeta);
-        end;
+        if ExtractProtectedFieldMeta(LField, LType, LPropMeta, LProtectedMeta) then
+          LListProtected.Add(LProtectedMeta);
       end;
-    except
-      // IsMappableField raises for unsupported [Column] types; the metadata is not cached.
-      Result.ColumnMappings.Free;
-      raise;
     end;
     Result.AllProperties := LListAll.ToArray;
     Result.RequiredProperties := LListRequired.ToArray;
@@ -887,13 +912,10 @@ begin
 end;
 
 procedure TMetaDataManager.ClearCache;
-var
-  LPair: TPair<TClass, TEntityMetaData>;
 begin
   TMonitor.Enter(FLock);
   try
-    for LPair in FMetaDataCache do
-      LPair.Value.ColumnMappings.Free;
+    // Who is using a copy of the metadata keeps its ColumnMappings.
     FMetaDataCache.Clear;
   finally
     TMonitor.Exit(FLock);

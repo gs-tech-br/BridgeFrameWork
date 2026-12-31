@@ -11,6 +11,7 @@ type
   TLogManager = class
   private
     class var FInstance: TLogManager;
+    class var FLock: TObject;
     FLogProvider: ILogProvider;
 
     function ExtractQueryLog(AQuery: TFDQuery): string;
@@ -79,7 +80,15 @@ end;
 class function TLogManager.GetInstance: TLogManager;
 begin
   if FInstance = nil then
-    FInstance := TLogManager.Create;
+  begin
+    TMonitor.Enter(FLock);
+    try
+      if FInstance = nil then
+        FInstance := TLogManager.Create;
+    finally
+      TMonitor.Exit(FLock);
+    end;
+  end;
   Result := FInstance;
 end;
 
@@ -90,14 +99,28 @@ end;
 
 function TLogManager.GetLogProvider: ILogProvider;
 begin
-  if FLogProvider = nil then
-    FLogProvider := TNullLogProvider.Create;
-  Result := FLogProvider;
+  TMonitor.Enter(FLock);
+  try
+    if FLogProvider = nil then
+      FLogProvider := TNullLogProvider.Create;
+    Result := FLogProvider;
+  finally
+    TMonitor.Exit(FLock);
+  end;
 end;
 
 procedure TLogManager.SetLogProvider(AProvider: ILogProvider);
+var
+  LPrevious: ILogProvider;
 begin
-  FLogProvider := AProvider;
+  TMonitor.Enter(FLock);
+  try
+    // Released only after the lock.
+    LPrevious := FLogProvider;
+    FLogProvider := AProvider;
+  finally
+    TMonitor.Exit(FLock);
+  end;
 end;
 
 function TLogManager.ExtractQueryLog(AQuery: TFDQuery): string;
@@ -349,8 +372,10 @@ begin
 end;
 
 initialization
+  TLogManager.FLock := TObject.Create;
 
 finalization
   TLogManager.FreeInstance;
+  FreeAndNil(TLogManager.FLock);
 
 end.

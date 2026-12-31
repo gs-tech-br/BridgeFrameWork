@@ -82,7 +82,9 @@ procedure TAsyncController.LoadAllAsync<T>(
   const AOnError: TProc<string>);
 var
   LCriteriaClone: TList<TCriterion>;
+  LClassType: TClass;
 begin
+  LClassType := Self.ClassType;
   // Clone the criteria list to ensure thread safety and ownership within the task
   if Assigned(ACriteria) then
   begin
@@ -97,7 +99,6 @@ begin
       LConn: IConnection;
       LController: TAsyncController;
       LList: TObjectList<T>;
-      LClassType: TClass;
       LSuccess: Boolean;
       LErrorMessage: string;
     begin
@@ -115,7 +116,6 @@ begin
 
           // 2. Create a new instance of this specific controller class
           // We use the same class type to ensure virtual methods are preserved
-          LClassType := Self.ClassType;
 
           // Ensure we are creating an AsyncController (or descendent)
           if not LClassType.InheritsFrom(TAsyncController) then
@@ -183,12 +183,15 @@ procedure TAsyncController.SaveAsync(
   Sender: TObject;
   const AOnSuccess: TProc<TValidate>;
   const AOnError: TProc<string>);
+var
+  LClassType: TClass;
 begin
+  // Not inside the task: the controller may be freed before it starts.
+  LClassType := Self.ClassType;
   TTask.Run(procedure
     var
       LConn: IConnection;
       LController: TAsyncController;
-      LClassType: TClass;
       LResult: TValidate;
       LErrorMessage: string;
     begin
@@ -203,8 +206,6 @@ begin
             LConn := TConnectionPool.GetInstance.AcquireConnection;
 
           // 2. Create a new instance of this specific controller class
-          LClassType := Self.ClassType;
-
           if not LClassType.InheritsFrom(TAsyncController) then
              raise EBridgeControllerError.Create(SControllerAsyncInheritance);
           
@@ -249,12 +250,15 @@ procedure TAsyncController.DeleteAsync(
   Sender: TObject;
   const AOnSuccess: TProc<TValidate>;
   const AOnError: TProc<string>);
+var
+  LClassType: TClass;
 begin
+  // Not inside the task: the controller may be freed before it starts.
+  LClassType := Self.ClassType;
   TTask.Run(procedure
     var
       LConn: IConnection;
       LController: TAsyncController;
-      LClassType: TClass;
       LResult: TValidate;
       LErrorMessage: string;
     begin
@@ -269,8 +273,6 @@ begin
             LConn := TConnectionPool.GetInstance.AcquireConnection;
 
           // 2. Create a new instance of this specific controller class
-          LClassType := Self.ClassType;
-
           if not LClassType.InheritsFrom(TAsyncController) then
              raise EBridgeControllerError.Create(SControllerAsyncInheritance);
           
@@ -310,12 +312,15 @@ procedure TAsyncController.RestoreAsync(
   Sender: TObject;
   const AOnSuccess: TProc<TValidate>;
   const AOnError: TProc<string>);
+var
+  LClassType: TClass;
 begin
+  // Not inside the task: the controller may be freed before it starts.
+  LClassType := Self.ClassType;
   TTask.Run(procedure
     var
       LConn: IConnection;
       LController: TAsyncController;
-      LClassType: TClass;
       LResult: TValidate;
       LErrorMessage: string;
     begin
@@ -330,8 +335,6 @@ begin
             LConn := TConnectionPool.GetInstance.AcquireConnection;
 
           // 2. Create a new instance of this specific controller class
-          LClassType := Self.ClassType;
-
           if not LClassType.InheritsFrom(TAsyncController) then
              raise EBridgeControllerError.Create(SControllerAsyncInheritance);
           
@@ -371,13 +374,17 @@ procedure TAsyncController.FindAsync<T>(
   const AId: Variant;
   const AOnSuccess: TProc<T>;
   const AOnError: TProc<string>);
+var
+  LClassType: TClass;
 begin
+  // Not inside the task: the controller may be freed before it starts.
+  LClassType := Self.ClassType;
   TTask.Run(procedure
     var
       LConn: IConnection;
       LController: TAsyncController;
-      LClassType: TClass;
       LEntity: T;
+      LResult: T;
       LSuccess: Boolean;
       LErrorMessage: string;
     begin
@@ -393,8 +400,6 @@ begin
             LConn := TConnectionPool.GetInstance.AcquireConnection;
 
           // 2. Create a new instance of this specific controller class
-          LClassType := Self.ClassType;
-
           if not LClassType.InheritsFrom(TAsyncController) then
              raise EBridgeControllerError.Create(SControllerAsyncInheritance);
           
@@ -420,7 +425,12 @@ begin
           begin
             // 4. On Success
             if Assigned(AOnSuccess) then
-              AOnSuccess(LEntity)
+            begin
+              // From here on the entity belongs to the callback, even if it raises.
+              LResult := LEntity;
+              LEntity := nil;
+              AOnSuccess(LResult);
+            end
             else
               LEntity.Free;
           end
@@ -428,6 +438,7 @@ begin
           begin
             // Record not found
             LEntity.Free;
+            LEntity := nil;
             if Assigned(AOnSuccess) then
               AOnSuccess(nil);
           end;
