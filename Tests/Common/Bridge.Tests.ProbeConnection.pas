@@ -19,6 +19,8 @@ type
   private
     class var FCreated: Integer;
     class var FLive: Integer;
+    // Alive before Install, such as the one of TConnectionSingleton.
+    class var FLiveBefore: Integer;
   protected
     function CreateConnection: TFDConnection; override;
   public
@@ -50,6 +52,10 @@ type
     /// Waits for the instances to be freed: a thread may still hold the last reference.
     /// </summary>
     class procedure WaitLiveCount(AExpected: Integer);
+    /// <summary>
+    /// Waits until the pool has every connection created since Install, except the AHeld ones the test keeps.
+    /// </summary>
+    class procedure WaitAllReturned(AHeld: Integer = 0);
   end;
 
 implementation
@@ -99,6 +105,7 @@ begin
   InitialSQL := '';
   TConnectionFactory.RegisterConnection(dbSQLite, TProbeConnection);
   DrainPool;
+  FLiveBefore := LiveCount;
 end;
 
 class procedure TProbeConnection.Uninstall;
@@ -133,6 +140,39 @@ end;
 class function TProbeConnection.LiveCount: Integer;
 begin
   Result := TInterlocked.CompareExchange(FLive, 0, 0);
+end;
+
+// Takes all the idle connections, counts them and puts them back.
+function CountIdle: Integer;
+var
+  LTaken: TList<IConnection>;
+  LBefore, I: Integer;
+begin
+  LTaken := TList<IConnection>.Create;
+  try
+    repeat
+      LBefore := TProbeConnection.CreatedCount;
+      LTaken.Add(TConnectionPool.GetInstance.AcquireConnection);
+    until TProbeConnection.CreatedCount > LBefore;
+    // The last one is new: the pool was empty.
+    Result := LTaken.Count - 1;
+    for I := 0 to Result - 1 do
+      TConnectionPool.GetInstance.ReleaseConnection(LTaken[I]);
+  finally
+    LTaken.Free;
+  end;
+end;
+
+class procedure TProbeConnection.WaitAllReturned(AHeld: Integer);
+begin
+  Assert.IsTrue(TSpinWait.SpinUntil(
+    function: Boolean
+    var
+      LLive: Integer;
+    begin
+      LLive := LiveCount;
+      Result := CountIdle = LLive - FLiveBefore - AHeld;
+    end, Cardinal(15000)), 'connections not returned to the pool');
 end;
 
 class procedure TProbeConnection.WaitLiveCount(AExpected: Integer);

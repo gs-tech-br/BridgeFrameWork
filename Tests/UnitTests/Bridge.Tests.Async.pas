@@ -605,7 +605,13 @@ end;
 
 procedure TAsyncPoolTests.TearDown;
 begin
-  TProbeConnection.Uninstall;
+  // The callback runs before the task returns its connection: a late task would call
+  // the OnReleaseConnection of the next test.
+  try
+    TProbeConnection.WaitAllReturned;
+  finally
+    TProbeConnection.Uninstall;
+  end;
 end;
 
 procedure SaveNew(AController: TAsyncController; const AOnEnd: TProc<Boolean>);
