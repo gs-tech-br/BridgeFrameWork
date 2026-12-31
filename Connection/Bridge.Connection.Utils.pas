@@ -103,6 +103,41 @@ begin
   end;
 end;
 
+/// <summary>
+/// WHERE of a batch update or delete: the primary key and, with [CompositeKey], also
+/// the company, as in the commands of a single row.
+/// </summary>
+function BatchKeyCondition(const AMetaData: TEntityMetaData;
+  const AQuoteIdentifier: TFunc<string, string>): string;
+begin
+  Result := AQuoteIdentifier(AMetaData.PrimaryKeyColumn) + ' = :PID';
+  if Assigned(AMetaData.CompositeKeyField) then
+    Result := Result + ' AND ' + AQuoteIdentifier(AMetaData.CompositeKeyColumn) + ' = :PCOMPANY';
+end;
+
+/// <summary>
+/// Fills the parameters of BatchKeyCondition for each object of the list.
+/// </summary>
+procedure FillBatchKeys(AQuery: TFDQuery; AList: TList<TObject>; const AMetaData: TEntityMetaData);
+var
+  LKey, LCompany: TFDParam;
+  I: Integer;
+begin
+  LKey := AQuery.ParamByName('PID');
+  LCompany := nil;
+  if Assigned(AMetaData.CompositeKeyField) then
+    LCompany := AQuery.ParamByName('PCOMPANY');
+
+  for I := 0 to AList.Count - 1 do
+  begin
+    LKey.Values[I] := TFastField.GetAsVariant(AList[I], AMetaData.PrimaryKeyOffset,
+      AMetaData.PrimaryKeyTypeKind);
+    if Assigned(LCompany) then
+      LCompany.Values[I] := TFastField.GetAsVariant(AList[I], AMetaData.CompositeKeyOffset,
+        AMetaData.CompositeKeyTypeKind);
+  end;
+end;
+
 { TBatchOperationHelper }
 
 class procedure TBatchOperationHelper.Insert(
@@ -249,10 +284,8 @@ var
   LLogManager: TLogManager;
   LCount: Integer;
   LColumnName: string;
-  LPKValue: Variant;
   LGenericList: TList<TObject>;
   LCachedParams: TArray<TFDParam>;
-  LCachedPKParam: TFDParam;
   LParamTypes: TList<TFieldType>;
   LParamType: TFieldType;
 begin
@@ -280,8 +313,10 @@ begin
   try
     for LPropMeta in LMetaData.AllProperties do
     begin
-      // Skip PK in SET clause
+      // The keys only go in the WHERE clause
       if (LPropMeta.RttiField = LMetaData.PrimaryKeyField) then Continue;
+      if Assigned(LMetaData.CompositeKeyField) and
+         (LPropMeta.RttiField = LMetaData.CompositeKeyField) then Continue;
       if LTableColumns.IndexOf(LPropMeta.ColumnName) = -1 then Continue;
 
       if not LSetClause.IsEmpty then LSetClause := LSetClause + ', ';
@@ -304,8 +339,8 @@ begin
     try
       LQuery.Connection := AConnection;
       // UPDATE Table SET Col1=:P0 WHERE ID=:PID
-      LQuery.SQL.Text := Format('UPDATE %s SET %s WHERE %s = :PID', 
-        [AQuoteIdentifier(LTableName), LSetClause, AQuoteIdentifier(LMetaData.PrimaryKeyColumn)]);
+      LQuery.SQL.Text := Format('UPDATE %s SET %s WHERE %s',
+        [AQuoteIdentifier(LTableName), LSetClause, BatchKeyCondition(LMetaData, AQuoteIdentifier)]);
 
       LQuery.Params.ArraySize := LCount;
 
@@ -318,7 +353,7 @@ begin
           LCachedParams[I].DataType := LParamTypes[I];
       end;
 
-      LCachedPKParam := LQuery.ParamByName('PID');
+      FillBatchKeys(LQuery, LGenericList, LMetaData);
 
       for I := 0 to LCount - 1 do
       begin
@@ -332,10 +367,6 @@ begin
           // Access cached param directly
           LCachedParams[J].Values[I] := LValue;
         end;
-
-        // Set PK
-        LPKValue := TFastField.GetAsVariant(LObject, LMetaData.PrimaryKeyOffset, LMetaData.PrimaryKeyTypeKind);
-        LCachedPKParam.Values[I] := LPKValue;
       end;
 
       LQuery.Execute(LCount, 0);
@@ -359,13 +390,9 @@ var
   LMetaData: TEntityMetaData;
   LTableName: string;
   LQuery: TFDQuery;
-  LObject: TObject;
-  I: Integer;
   LLogManager: TLogManager;
   LCount: Integer;
-  LPKValue: Variant;
   LGenericList: TList<TObject>;
-  LCachedPKParam: TFDParam;
 begin
   if not Assigned(AList) then raise EBridgeConnectionError.Create('List cannot be null');
   
@@ -387,20 +414,11 @@ begin
   LQuery := TFDQuery.Create(nil);
   try
     LQuery.Connection := AConnection;
-    LQuery.SQL.Text := Format('DELETE FROM %s WHERE %s = :PID', 
-      [AQuoteIdentifier(LTableName), AQuoteIdentifier(LMetaData.PrimaryKeyColumn)]);
+    LQuery.SQL.Text := Format('DELETE FROM %s WHERE %s',
+      [AQuoteIdentifier(LTableName), BatchKeyCondition(LMetaData, AQuoteIdentifier)]);
 
     LQuery.Params.ArraySize := LCount;
-    LCachedPKParam := LQuery.ParamByName('PID');
-
-    for I := 0 to LCount - 1 do
-    begin
-      LObject := LGenericList[I]; // Direct access
-      
-      // Access cached param directly
-      LPKValue := TFastField.GetAsVariant(LObject, LMetaData.PrimaryKeyOffset, LMetaData.PrimaryKeyTypeKind);
-      LCachedPKParam.Values[I] := LPKValue;
-    end;
+    FillBatchKeys(LQuery, LGenericList, LMetaData);
 
     LQuery.Execute(LCount, 0);
     LLogManager.WriteLogInfo(Format('[DeleteBatch] deleted %d records from %s', [LCount, LTableName]));

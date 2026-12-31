@@ -300,6 +300,9 @@ end;
 > [!TIP]
 > O `InsertBatch` usa prepared statements para executar o SQL apenas uma vez e fazer bind de parametros a cada iteracao.
 
+> [!WARNING]
+> Os lotes so sao atomicos dentro de uma transacao. Sem ela, uma falha no meio mantem as linhas anteriores gravadas. Os lotes, o PATCH e o `Restore` nao geram auditoria.
+
 ---
 
 ## \\u1F4DA Documentacao
@@ -444,6 +447,30 @@ O projeto `Tests/UnitTests/BridgeFramework.Tests.dproj` reune os testes DUnitX. 
 | `Bridge.Tests.ColumnTypes` | Tipos de coluna, `Variant` e `[NullIfZero]` |
 
 As units `Bridge.Tests.Rest*` testam a API por HTTP, com SQLite em memoria. `Bridge.Tests.SafeSql` executa o criterio `IN` e as gravacoes sem `[Id]` em SQLite, sem rede.
+
+As units abaixo executam SQL em SQLite, em memoria ou em arquivo temporario, sem rede:
+
+| Unit | O que verifica |
+|---|---|
+| `Bridge.Tests.Persistence` | CRUD, tipos de coluna, nulos, acentos, consultas, paginacao, soft delete e `Restore` |
+| `Bridge.Tests.Transactions` | Lotes, commit, rollback, falha no meio e conexao depois do erro |
+| `Bridge.Tests.Audit` | `[Audit]` em insert, update e delete, e o rollback junto com a operacao |
+| `Bridge.Tests.CompositeKey` | Isolamento entre empresas com `[CompositeKey]` |
+| `Bridge.Tests.Relations` | `TLazy`, `[BelongsTo]`, `[HasMany]` e registro de controllers |
+| `Bridge.Tests.ResponseProtection` | Cache de privilegios, acesso aos campos, cursor e o resolvedor que le as tabelas `BRIDGE_*` |
+
+Os testes marcados com `[Ignore]` descrevem defeitos conhecidos cuja correcao muda o comportamento publico. O motivo esta no proprio atributo.
+
+### Correcoes na persistencia
+
+*   `[Audit]`: `Update` e `Delete` funcionam com `[Id]` de texto e com entidades que tem relacionamentos. O valor antigo vem da linha da propria empresa (`[CompositeKey]`), e o `Delete` nao chama mais `GetCustomId`.
+*   `TLazy` e `TLazyList`: o objeto e a lista carregados passam pelo proprio construtor, `[BelongsTo]` aceita chave de texto e `SetLoader` libera a lista anterior.
+*   `UpdateBatch` e `DeleteBatch` filtram tambem pelo `[CompositeKey]`, como `Update` e `Delete`. Antes atingiam linhas de outra empresa com o mesmo `[Id]`, e o `UpdateBatch` trocava a empresa da linha.
+*   `Count` conta todas as linhas, e nao so as 50 primeiras.
+*   Filtros de texto sao enviados como Unicode.
+*   `LoadPaged` e `ExistsFieldValue` nao deixam mais objetos na memoria.
+*   Criar um `TController<T>` com uma conexao nao abre mais a conexao padrao.
+*   `Commit` e `Rollback` nao escrevem mais no console.
 
 ---
 

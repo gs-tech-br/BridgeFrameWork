@@ -185,12 +185,16 @@ end;
 function TBaseModel.ExistsFieldValue(const ATableName, AFieldName, AFieldValue: string): Boolean;
 var
   LCriteria: TList<TCriterion>;
+  LQuery: TFDQuery;
 begin
+  LQuery := nil;
   LCriteria := TList<TCriterion>.Create;
   try
     LCriteria.Add(TCriterion.Create(AFieldName.ToUpper, '=', AFieldValue));
-    Result := FDataAccessObject.Find(ATableName, LCriteria).RecordCount > 0;
+    LQuery := FDataAccessObject.Find(ATableName, LCriteria);
+    Result := not LQuery.IsEmpty;
   finally
+    LQuery.Free;
     LCriteria.Free;
   end;
 end;
@@ -200,14 +204,18 @@ function TBaseModel.ExistsFieldValueByID(const AId: Integer;
 var
   LCriteria: TList<TCriterion>;
   LPrimaryKey: String;
+  LQuery: TFDQuery;
 begin
+  LQuery := nil;
   LPrimaryKey := FDataAccessObject.GetPrimaryKey(ATableName);
   LCriteria := TList<TCriterion>.Create;
   try
     LCriteria.Add(TCriterion.Create(LPrimaryKey, '=', AId.ToString));
     LCriteria.Add(TCriterion.Create(AFieldName.ToUpper, '=', AFieldValue.ToUpper));
-    Result := FDataAccessObject.Find(ATableName, LCriteria).RecordCount > 0;
+    LQuery := FDataAccessObject.Find(ATableName, LCriteria);
+    Result := not LQuery.IsEmpty;
   finally
+    LQuery.Free;
     LCriteria.Free;
   end;
 end;

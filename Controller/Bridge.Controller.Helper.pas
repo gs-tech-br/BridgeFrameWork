@@ -105,6 +105,8 @@ var
 begin
   LQuery := Self.FindAll(T, nil);
   try
+    // RecordCount only counts the rows already fetched.
+    LQuery.FetchAll;
     Result := LQuery.RecordCount;
   finally
     LQuery.Free;
@@ -117,6 +119,7 @@ var
 begin
   LQuery := Self.FindAll(T, ACriteria);
   try
+    LQuery.FetchAll;
     Result := LQuery.RecordCount;
   finally
     LQuery.Free;
@@ -200,13 +203,12 @@ begin
       LEnd := LAllItems.Count - 1;
 
     AList.Clear;
-    for I := LStart to LEnd do
-    begin
-      if I < LAllItems.Count then
-        AList.Add(LAllItems[I]);
-    end;
-    
-    LAllItems.OwnsObjects := False;
+    // LAllItems does not own the objects: those of the other pages are freed here.
+    for I := 0 to LAllItems.Count - 1 do
+      if (I >= LStart) and (I <= LEnd) then
+        AList.Add(LAllItems[I])
+      else
+        LAllItems[I].Free;
   finally
     LAllItems.Free;
     if LOwnCriteria then

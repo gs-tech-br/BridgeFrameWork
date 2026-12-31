@@ -211,11 +211,12 @@ begin
         begin
           LController := TControllerRegistry.Instance.GetController(LGenericType.Handle, AConnection);
 
-          LResult := LClass.Create;
+          // LClass.Create would only run the constructor of TObject.
+          LResult := TRttiHelper.InvokeConstructor(LClass);
           try
              if Supports(LController, IController) then
              begin
-               if VarType(AId) = varString then
+               if VarIsStr(AId) then
                  LController.Load(LResult, String(AId))
                else
                  LController.Load(LResult, Int64(AId)); 
@@ -269,7 +270,8 @@ begin
         LController: IController;
         LResult: TObject;
       begin
-        LResult := LListType.AsInstance.MetaclassType.Create;
+        // The list owns its items. MetaclassType.Create would only run TObject.Create.
+        LResult := TRttiHelper.InvokeConstructor(LListType.AsInstance.MetaclassType, [True]);
         
         LCriteria := TList<TCriterion>.Create;
         try

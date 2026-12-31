@@ -47,6 +47,12 @@ type
     FContext: TRttiContext;
     FEntityClass: TClass;
     FAuditUser: TAuditUser;
+
+    /// <summary>
+    /// New instance with the row as it is in the database, for the old value of the
+    /// audit log. When the row is not found, a copy of Sender. The caller frees it.
+    /// </summary>
+    function LoadAuditState(Sender: TObject): TObject;
     
     function allowsInsert(Sender: TObject): TValidate; virtual;
     function allowsUpdate(Sender: TObject): TValidate; virtual;
@@ -437,11 +443,56 @@ begin
   end;
 end;
 
+function TBaseController.LoadAuditState(Sender: TObject): TObject;
+var
+  LMetaData: TEntityMetaData;
+  LCriteria: TList<TCriterion>;
+  LQuery: TFDQuery;
+begin
+  Result := nil;
+  LMetaData := TMetaDataManager.Instance.GetMetaData(Sender);
+  if Assigned(LMetaData.PrimaryKeyField) then
+  begin
+    LCriteria := TList<TCriterion>.Create;
+    try
+      LCriteria.Add(TCriterion.Create(LMetaData.PrimaryKeyColumn, '=',
+        TFastField.GetAsVariant(Sender, LMetaData.PrimaryKeyOffset, LMetaData.PrimaryKeyTypeKind)));
+      // The same id may exist in another company.
+      if Assigned(LMetaData.CompositeKeyField) then
+        LCriteria.Add(TCriterion.Create(LMetaData.CompositeKeyColumn, '=',
+          TFastField.GetAsVariant(Sender, LMetaData.CompositeKeyOffset, LMetaData.CompositeKeyTypeKind)));
+
+      LQuery := Self.FindAll(Sender.ClassType, LCriteria);
+      try
+        if not LQuery.IsEmpty then
+        begin
+          // Not a copy of Sender: a NULL column would keep the new value. The
+          // constructor of the entity creates its relationships.
+          Result := TRttiHelper.InvokeConstructor(Sender.ClassType);
+          try
+            MapDataSetToEntity(LQuery, Result);
+            InitializeLazyProperties(Result);
+          except
+            Result.Free;
+            raise;
+          end;
+        end;
+      finally
+        LQuery.Free;
+      end;
+    finally
+      LCriteria.Free;
+    end;
+  end;
+
+  if not Assigned(Result) then
+    Result := TAuditManager.CloneEntity(Sender);
+end;
+
 function TBaseController.Delete(Sender: TObject): TValidate;
 var
   LValidation: TValidate;
   LOldValue: TObject;
-  LRefId: Variant;
 begin
   LValidation := Self.allowsDelete(Sender);
   if not LValidation.Success then
@@ -453,22 +504,9 @@ begin
   LOldValue := nil;
   try
     try
+      // The state must be captured before the row is gone.
       if TAuditManager.IsAuditEnabled(Sender) then
-      begin
-          // For Delete, we need to capture the current state before it's gone
-          // But since Sender is already loaded (presumably), we might use it.
-          // However, to be safe and ensure we have DB state, let's clone or reload.
-          LOldValue := TAuditManager.CloneEntity(Sender);
-        // Try load by ID from Sender
-        LRefId := GetCustomId(Sender);
-        if VarIsNull(LRefId) or VarIsEmpty(LRefId) then
-          LRefId := TFastField.GetAsVariant(Sender, TMetaDataManager.Instance.GetMetaData(Sender).PrimaryKeyOffset, TMetaDataManager.Instance.GetMetaData(Sender).PrimaryKeyTypeKind);
-
-        if VarType(LRefId) = varString then
-          Load(LOldValue, String(LRefId))
-        else
-          Load(LOldValue, Int64(LRefId));
-    end;
+        LOldValue := LoadAuditState(Sender);
 
       Self.BeforeDelete(Sender);
       FModel.Delete(Sender);
@@ -559,8 +597,6 @@ end;
 function TBaseController.Update(Sender: TObject): TValidate;
 var
   LOldValue: TObject;
-  LRefId: Variant;
-  LMetaData: TEntityMetaData;
 begin
   Result := Self.allowsUpdate(Sender);
   if not Result.Success then
@@ -570,21 +606,7 @@ begin
   try
     try
       if TAuditManager.IsAuditEnabled(Sender) then
-      begin
-        // Logic to capture OldValue
-        LOldValue := TAuditManager.CloneEntity(Sender); // Create a clean instance
-        LMetaData := TMetaDataManager.Instance.GetMetaData(Sender);
-
-        if Assigned(LMetaData.PrimaryKeyField) then
-        begin
-           LRefId := TFastField.GetAsVariant(Sender, LMetaData.PrimaryKeyOffset, LMetaData.PrimaryKeyTypeKind);
-           // Try to load state from DB
-           if VarType(LRefId) = varString then
-             Load(LOldValue, String(LRefId))
-           else
-             Load(LOldValue, Int64(LRefId));
-        end;
-      end;
+        LOldValue := LoadAuditState(Sender);
 
       Self.BeforeUpdate(Sender);
       FModel.Update(Sender);
@@ -1049,9 +1071,8 @@ end;
 
 constructor TController<TModelClass>.Create(AConnection: IConnection);
 begin
-  inherited Create;
-  FContext := TRttiContext.Create;
-  FModel := CreateModel(AConnection);
+  // Create without parameters would open the default connection.
+  inherited Create(AConnection);
 end;
 
 end.
