@@ -445,6 +445,16 @@ O projeto `Tests/UnitTests/BridgeFramework.Tests.dproj` reune os testes DUnitX. 
 
 As units `Bridge.Tests.Rest*` testam a API por HTTP, com SQLite em memoria. `Bridge.Tests.SafeSql` executa o criterio `IN` e as gravacoes sem `[Id]` em SQLite, sem rede.
 
+As units abaixo executam SQL em SQLite, em memoria ou em arquivo temporario, sem rede:
+
+| Unit | O que verifica |
+|---|---|
+| `Bridge.Tests.Persistence` | CRUD, tipos de coluna, nulos, acentos, consultas, paginacao, soft delete e `Restore` |
+| `Bridge.Tests.Transactions` | Lotes, commit, rollback, falha no meio e conexao depois do erro |
+| `Bridge.Tests.Audit` | `[Audit]` em insert, update e delete, e o rollback junto com a operacao |
+| `Bridge.Tests.CompositeKey` | Isolamento entre empresas com `[CompositeKey]` |
+| `Bridge.Tests.Relations` | `TLazy`, `[BelongsTo]`, `[HasMany]` e registro de controllers |
+
 ---
 
 ## \\u1F91D Contribuicao

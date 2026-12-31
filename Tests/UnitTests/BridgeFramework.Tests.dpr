@@ -22,7 +22,13 @@ uses
   Bridge.Tests.Validation in 'Bridge.Tests.Validation.pas',
   Bridge.Tests.RttiHelper in 'Bridge.Tests.RttiHelper.pas',
   Bridge.Tests.Json in 'Bridge.Tests.Json.pas',
-  Bridge.Tests.SafeSql in 'Bridge.Tests.SafeSql.pas';
+  Bridge.Tests.SafeSql in 'Bridge.Tests.SafeSql.pas',
+  Bridge.Tests.Database in '..\Common\Bridge.Tests.Database.pas',
+  Bridge.Tests.Persistence in 'Bridge.Tests.Persistence.pas',
+  Bridge.Tests.Transactions in 'Bridge.Tests.Transactions.pas',
+  Bridge.Tests.Audit in 'Bridge.Tests.Audit.pas',
+  Bridge.Tests.CompositeKey in 'Bridge.Tests.CompositeKey.pas',
+  Bridge.Tests.Relations in 'Bridge.Tests.Relations.pas';
 
 {$R *.res}
 
