@@ -44,7 +44,8 @@ type
     class var FContext: TRttiContext;
     class var FLock: TObject;
 
-    FMetaDataCache: TDictionary<string, TEntityMetaData>;
+    // By class, not by name: two units may declare classes with the same name.
+    FMetaDataCache: TDictionary<TClass, TEntityMetaData>;
 
     constructor Create;
 
@@ -105,12 +106,12 @@ implementation
 constructor TMetaDataManager.Create;
 begin
   inherited;
-  FMetaDataCache := TDictionary<string, TEntityMetaData>.Create;
+  FMetaDataCache := TDictionary<TClass, TEntityMetaData>.Create;
 end;
 
 destructor TMetaDataManager.Destroy;
 var
-  LPair: TPair<string, TEntityMetaData>;
+  LPair: TPair<TClass, TEntityMetaData>;
 begin
   for LPair in FMetaDataCache do
     LPair.Value.ColumnMappings.Free;
@@ -138,14 +139,10 @@ begin
 end;
 
 function TMetaDataManager.GetMetaData(AClassType: TClass): TEntityMetaData;
-var
-  LClassName: string;
 begin
-  LClassName := AClassType.ClassName;
-
   TMonitor.Enter(FLock);
   try
-    if not FMetaDataCache.TryGetValue(LClassName, Result) then
+    if not FMetaDataCache.TryGetValue(AClassType, Result) then
     begin
       TMonitor.Exit(FLock);
       try
@@ -153,7 +150,7 @@ begin
       finally
         TMonitor.Enter(FLock);
       end;
-      FMetaDataCache.Add(LClassName, Result);
+      FMetaDataCache.Add(AClassType, Result);
     end;
   finally
     TMonitor.Exit(FLock);
@@ -884,7 +881,7 @@ end;
 
 procedure TMetaDataManager.ClearCache;
 var
-  LPair: TPair<string, TEntityMetaData>;
+  LPair: TPair<TClass, TEntityMetaData>;
 begin
   TMonitor.Enter(FLock);
   try
@@ -945,6 +942,7 @@ end;
 function TMetaDataHelper.ApplyRestore: Boolean;
 var
   LMetaData: TEntityMetaData;
+  LValue: Variant;
 begin
   Result := False;
   LMetaData := TMetaDataManager.Instance.GetMetaData(Self);
@@ -954,8 +952,14 @@ begin
     if LMetaData.SoftDelete.Offset >= 0 then
     begin
       // Fast Path
+      LValue := LMetaData.SoftDelete.RestoreValue;
+      // Without a restore value, a number or Boolean goes back to zero: it cannot
+      // hold Null.
+      if VarIsNull(LValue) and
+         (LMetaData.SoftDelete.TypeKind in [tkInteger, tkInt64, tkFloat, tkEnumeration]) then
+        LValue := 0;
       TFastField.SetByTypeKind(Self, LMetaData.SoftDelete.Offset, 
-        LMetaData.SoftDelete.TypeKind, LMetaData.SoftDelete.RestoreValue);
+        LMetaData.SoftDelete.TypeKind, LValue);
       Result := True;
     end
     else

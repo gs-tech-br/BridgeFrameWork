@@ -76,6 +76,11 @@
         <DCCReference Include="Bridge.Tests.RestFilters.pas"/>
         <DCCReference Include="Bridge.Tests.RestPagination.pas"/>
         <DCCReference Include="Bridge.Tests.RestErrors.pas"/>
+        <DCCReference Include="Bridge.Tests.MetaData.pas"/>
+        <DCCReference Include="Bridge.Tests.SqlGenerator.pas"/>
+        <DCCReference Include="Bridge.Tests.Validation.pas"/>
+        <DCCReference Include="Bridge.Tests.RttiHelper.pas"/>
+        <DCCReference Include="Bridge.Tests.Json.pas"/>
         <BuildConfiguration Include="Base">
             <Key>Base</Key>
         </BuildConfiguration>

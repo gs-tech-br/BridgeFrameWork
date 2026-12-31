@@ -324,6 +324,10 @@ end;
 
 O PUT grava o registro inteiro: campos omitidos no corpo ficam vazios ou zerados. Para alterar so alguns campos, use PATCH, que nao aceita o id no corpo.
 
+**Nulos no JSON de saida:** uma coluna `[NullIfZero]` com zero aparece como `null`; uma propriedade `Variant` nula fica fora do objeto.
+
+**Soft delete sem valor de restauracao:** com `[SoftDelete(1)]`, `Restore` devolve o campo numerico ou booleano a zero. Para outro valor, informe-o: `[SoftDelete(1, 5)]`.
+
 **Filtros no GET:** em `GET /categorias` e `GET /categorias/paged`, cada parametro da URL (exceto `page_size`, `cursor`, `order_by` e `order_desc`) e um filtro. O nome pode ser o da propriedade ou o da coluna, sem diferenciar maiusculas de minusculas.
 
 | Situacao | Resposta |
@@ -394,6 +398,23 @@ Ao sobrescrever `GetAll`, leia os parametros com `ReadPagination` e o cursor com
   }
 }
 ```
+
+---
+
+## Testes
+
+O projeto `Tests/UnitTests/BridgeFramework.Tests.dproj` reune os testes DUnitX. As units abaixo cobrem o nucleo sem rede e sem consultar um banco:
+
+| Unit | O que verifica |
+|---|---|
+| `Bridge.Tests.MetaData` | Atributos, chaves, busca por propriedade e coluna, cache, soft delete e `EBridgeMetaDataError` |
+| `Bridge.Tests.SqlGenerator` | Texto e parametros de INSERT, UPDATE, PATCH, DELETE, criterios e cursor |
+| `Bridge.Tests.Validation` | Campos obrigatorios, tamanhos e faixas |
+| `Bridge.Tests.RttiHelper` | Construtores, propriedades e interfaces por RTTI |
+| `Bridge.Tests.Json` | Tipos, nulos, `[JsonIgnore]`, `[ProtectedField]` e relacionamentos |
+| `Bridge.Tests.ColumnTypes` | Tipos de coluna, `Variant` e `[NullIfZero]` |
+
+As units `Bridge.Tests.Rest*` testam a API por HTTP, com SQLite em memoria.
 
 ---
 

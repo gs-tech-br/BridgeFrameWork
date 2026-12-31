@@ -115,7 +115,7 @@ begin
   if Length(AFieldsToUpdate) = 0 then
     raise Exception.Create('At least one field must be specified for partial update');
 
-  LTableName := AMetaDataGenerator.GetTableName(AObject);
+  LTableName := GetQuotedTableName(AObject, AMetaDataGenerator);
   LMetaData := TMetaDataManager.Instance.GetMetaData(AObject);
   LParamIndex := 0;
   SetLength(LParamList, 0);

@@ -20,11 +20,13 @@ type
     class var FInitialized: Boolean;
 
     class procedure EnsureInitialized;
+    class function AcceptsParams(AMethod: TRttiMethod; const AParams: TArray<TValue>): Boolean;
   public
     class destructor Destroy;
 
     /// <summary>
-    /// Invokes a constructor with the specified parameters.
+    /// Invokes a constructor with the specified parameters. Among overloads with
+    /// the same number of parameters, the first one that accepts the values is used.
     /// </summary>
     /// <param name="AClass">Class to instantiate</param>
     /// <param name="AParams">Constructor parameters as TValue array</param>
@@ -93,9 +95,6 @@ type
 
 implementation
 
-uses
-  Bridge.Connection.Interfaces;
-
 { TRttiHelper }
 
 class destructor TRttiHelper.Destroy;
@@ -118,10 +117,29 @@ begin
   Result := InvokeConstructor(AClass, []);
 end;
 
+class function TRttiHelper.AcceptsParams(AMethod: TRttiMethod; const AParams: TArray<TValue>): Boolean;
+var
+  LParams: TArray<TRttiParameter>;
+  LValue: TValue;
+  I: Integer;
+begin
+  LParams := AMethod.GetParameters;
+  Result := Length(LParams) = Length(AParams);
+  for I := 0 to High(LParams) do
+  begin
+    if not Result then
+      Exit;
+    // An untyped parameter has no type to compare.
+    if Assigned(LParams[I].ParamType) then
+      Result := AParams[I].TryCast(LParams[I].ParamType.Handle, LValue);
+  end;
+end;
+
 class function TRttiHelper.InvokeConstructor(AClass: TClass; const AParams: array of TValue): TObject;
 var
   LType: TRttiType;
   LMethod: TRttiMethod;
+  LSameCount: TRttiMethod;
   LParams: TArray<TValue>;
   I: Integer;
 begin
@@ -137,14 +155,22 @@ begin
     LParams[I] := AParams[I];
 
   // Find matching constructor
+  LSameCount := nil;
   for LMethod in LType.GetMethods('Create') do
   begin
-    if LMethod.IsConstructor and (Length(LMethod.GetParameters) = Length(LParams)) then
-    begin
-      Result := LMethod.Invoke(AClass, LParams).AsObject;
-      Exit;
-    end;
+    if not LMethod.IsConstructor or (Length(LMethod.GetParameters) <> Length(LParams)) then
+      Continue;
+
+    if AcceptsParams(LMethod, LParams) then
+      Exit(LMethod.Invoke(AClass, LParams).AsObject);
+
+    if not Assigned(LSameCount) then
+      LSameCount := LMethod;
   end;
+
+  // Wrong types: Invoke raises EInvalidCast.
+  if Assigned(LSameCount) then
+    Exit(LSameCount.Invoke(AClass, LParams).AsObject);
 
   raise Exception.CreateFmt('No matching constructor found for class %s with %d parameters',
     [AClass.ClassName, Length(LParams)]);
@@ -155,7 +181,8 @@ class function TRttiHelper.InvokeConstructorWithInterface(AClass: TClass;
 var
   LType: TRttiType;
   LMethod: TRttiMethod;
-  LConnection: IConnection;
+  LTyped: IInterface;
+  LValue: TValue;
 begin
   EnsureInitialized;
 
@@ -169,11 +196,15 @@ begin
     begin
       if LMethod.GetParameters[0].ParamType.Handle = AInterfaceType then
       begin
-        // Usar o tipo concreto IConnection para evitar EInvalidCast no Invoke
-        if Supports(AInterface, IConnection, LConnection) then
-          Result := LMethod.Invoke(AClass, [TValue.From<IConnection>(LConnection)]).AsObject
-        else
-          Result := LMethod.Invoke(AClass, [TValue.From<IInterface>(AInterface)]).AsObject;
+        // Invoke does not convert IInterface into the parameter type, so the value
+        // must already be a reference to AInterfaceType.
+        LTyped := nil;
+        if Assigned(AInterface) and
+           (not Supports(AInterface, GetTypeData(AInterfaceType)^.GUID, LTyped)) then
+          raise EInvalidCast.CreateFmt('The object does not implement %s', [string(AInterfaceType.Name)]);
+
+        TValue.Make(@LTyped, AInterfaceType, LValue);
+        Result := LMethod.Invoke(AClass, [LValue]).AsObject;
         Exit;
       end;
     end;

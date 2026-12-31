@@ -417,6 +417,7 @@ var
   LOrderByCount: Integer;
   I, J, K: Integer;
   LPropMeta: TPropertyMeta;
+  LPreviousMeta: TPropertyMeta;
   LColumnName: string;
   LCursorCondition: string;
   LSubCondition: string;
@@ -544,24 +545,24 @@ begin
         // Add equality conditions for all previous columns
         for J := 0 to I - 1 do
         begin
-          LPropMeta := Default(TPropertyMeta);
+          LPreviousMeta := Default(TPropertyMeta);
           for K := 0 to High(LMetaData.AllProperties) do
           begin
             // Compare property name with field name (removing 'F' prefix)
             if SameText(LMetaData.AllProperties[K].RttiField.Name.Substring(1), LOrderBy[J].PropertyName) then
             begin
-              LPropMeta := LMetaData.AllProperties[K];
+              LPreviousMeta := LMetaData.AllProperties[K];
               Break;
             end;
           end;
           
           LParamName := 'c' + IntToStr(LParamIndex);
-          LSubCondition := LSubCondition + LPropMeta.ColumnName + ' = :' + LParamName + ' AND ';
+          LSubCondition := LSubCondition + LPreviousMeta.ColumnName + ' = :' + LParamName + ' AND ';
           
           SetLength(LParamList, Length(LParamList) + 1);
           
           // Check if this is the primary key field
-          if Assigned(LMetaData.PrimaryKeyField) and (LPropMeta.RttiField = LMetaData.PrimaryKeyField) then
+          if Assigned(LMetaData.PrimaryKeyField) and (LPreviousMeta.RttiField = LMetaData.PrimaryKeyField) then
           begin
             LParamList[High(LParamList)] := TParamValue.Create(
               LParamName, 
@@ -572,8 +573,8 @@ begin
           begin
             LParamList[High(LParamList)] := TParamValue.Create(
               LParamName, 
-              TDataMapper.PropertyValue(ALastItem, LPropMeta),
-              LPropMeta.TypeKind);
+              TDataMapper.PropertyValue(ALastItem, LPreviousMeta),
+              LPreviousMeta.TypeKind);
           end;
           
           Inc(LParamIndex);
@@ -605,7 +606,8 @@ begin
     
     // Combine cursor condition with additional filters
     if not LWhereClause.IsEmpty then
-      LWhereClause := LWhereClause + ' AND (' + LCursorCondition + ')'
+      // The parentheses keep an OR between the filters from escaping the cursor.
+      LWhereClause := '(' + LWhereClause + ') AND (' + LCursorCondition + ')'
     else
       LWhereClause := LCursorCondition;
   end;
