@@ -547,8 +547,9 @@ begin
     LPage.Free;
   end;
   Assert.AreEqual(3, LPages, 'pages');
+  // Qualified: a lone id would be the text of the SELECT, which sorts 14 before 2.
   CheckText(QueryText(FConnection,
-    'SELECT CAST(id AS TEXT) FROM pg_item ORDER BY total DESC, happened_at, active, id'), LIds);
+    'SELECT CAST(id AS TEXT) FROM pg_item ORDER BY total DESC, happened_at, active, pg_item.id'), LIds);
 end;
 
 procedure TPostgresTests.Limit_WithAndWithoutOrder;

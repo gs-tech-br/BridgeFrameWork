@@ -107,7 +107,7 @@ A tabela mostra o que o SQL gerado pelo framework exige. O driver do FireDAC e a
 | Oracle | 12c (12.1) | `OFFSET ... FETCH` | `OFFSET 0 ROWS FETCH NEXT n ROWS ONLY` |
 | Firebird | 2.0, ou 3.0 com colunas `BOOLEAN` | `ROWS` e `INSERT ... RETURNING` | `ROWS 1 TO n` |
 
-Os testes automatizados executam SQL em SQLite. Nos outros bancos o texto do SQL e conferido, mas nao executado; para PostgreSQL ha testes de integracao opcionais (veja [Testes](#testes)).
+Os testes automatizados executam SQL em SQLite. Nos outros bancos o texto do SQL e conferido, mas nao executado; o PostgreSQL tem testes de integracao opcionais (veja [Testes](#testes)).
 
 *   A clausula de cada banco e escrita so em `GetLimitClause` do gerador (`Bridge.Connection.Generator.*`). `GetLimitSQL`, a conexao, o Query Builder e a paginacao por cursor usam a mesma.
 *   O SQL Server so aceita `OFFSET ... FETCH` depois de `ORDER BY`. Uma consulta sem ordenacao recebe `ORDER BY (SELECT NULL)`, que nao ordena nada: para saber quais linhas vem primeiro, informe a ordem.
@@ -487,7 +487,7 @@ As units abaixo executam SQL em SQLite, em memoria ou em arquivo temporario, sem
 
 #### PostgreSQL real (opcional)
 
-Estes testes sao os unicos que precisam de um servidor. Passaram em um PostgreSQL 17, com a `libpq.dll` 10 de 32 bits.
+Estes testes sao os unicos que precisam de um servidor. Foram executados em um PostgreSQL 17, com a `libpq.dll` 10 de 32 bits.
 
 `Bridge.Tests.Postgres` executa CRUD, tipos, filtros, `IN`, lotes, paginacao, transacoes e conexoes em varias threads em um servidor PostgreSQL. Sem as variaveis abaixo, um teste ignorado avisa que ele nao rodou, e o resto da suite nao muda.
 
