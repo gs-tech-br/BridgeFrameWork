@@ -120,7 +120,7 @@ type
   TPostgresNotExecuted = class
   public
     [Test]
-    [Ignore('PostgreSQL was NOT tested: define BRIDGE_TEST_PG_SERVER, _DATABASE, _USER and _PASSWORD')]
+    [DUnitX.TestFramework.IgnoreAttribute('PostgreSQL was NOT tested: define BRIDGE_TEST_PG_SERVER, _DATABASE, _USER and _PASSWORD')]
     procedure PostgreSQL;
   end;
 
@@ -698,15 +698,16 @@ end;
 
 procedure TPostgresGuardTests.OtherDatabase_IsRefused(const AName: string);
 var
-  LName: string;
+  LRefused: Boolean;
 begin
-  LName := AName;
-  Assert.WillRaise(
-    procedure
-    begin
-      TPostgresServer.CheckIsTestDatabase(LName);
-    end,
-    EPostgresTestError);
+  LRefused := False;
+  try
+    TPostgresServer.CheckIsTestDatabase(AName);
+  except
+    on EPostgresTestError do
+      LRefused := True;
+  end;
+  Assert.IsTrue(LRefused, AName);
 end;
 
 initialization

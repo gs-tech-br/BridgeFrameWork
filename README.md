@@ -487,6 +487,8 @@ As units abaixo executam SQL em SQLite, em memoria ou em arquivo temporario, sem
 
 #### PostgreSQL real (opcional)
 
+Estes testes sao os unicos que precisam de um servidor.
+
 `Bridge.Tests.Postgres` executa CRUD, tipos, filtros, `IN`, lotes, paginacao, transacoes e conexoes em varias threads em um servidor PostgreSQL. Sem as variaveis abaixo, um teste ignorado avisa que ele nao rodou, e o resto da suite nao muda.
 
 | Variavel | Conteudo |
