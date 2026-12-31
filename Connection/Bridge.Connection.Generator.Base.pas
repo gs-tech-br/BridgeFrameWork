@@ -14,6 +14,10 @@ uses
   Bridge.MetaData.Attributes,
   Bridge.FastRtti;
 
+const
+  // No OFFSET in the clause, where the database allows it.
+  NO_OFFSET = -1;
+
 type
   TBaseSQLGenerator = class(TInterfacedObject, ISQLGenerator)
   protected
@@ -26,6 +30,11 @@ type
     function GenerateSelect(const ATable: string; const AId: Variant; const AMetaDataGenerator: TMetaDataScriptGenerator): TDBCommand; virtual;
     function GetLastInsertIdSQL: string; virtual;
     function GetLimitSQL(const ASQL: string; AFetch, AOffset: Integer): string; virtual;
+    /// <summary>
+    /// The clause, to append to a SELECT, that limits its rows. Each database writes it only
+    /// here: GetLimitSQL, the connections, the Query Builder and the cursor use this one.
+    /// </summary>
+    function GetLimitClause(AFetch: Integer; AOffset: Integer = NO_OFFSET): string; virtual;
   end;
 
 implementation
@@ -247,9 +256,15 @@ end;
 
 function TBaseSQLGenerator.GetLimitSQL(const ASQL: string; AFetch, AOffset: Integer): string;
 begin
-  // Default standard SQL (works for older versions of some DBs or generic)
-  // Note: Modern SQL uses OFFSET FETCH or LIMIT
-  Result := Format('%s LIMIT %d OFFSET %d', [ASQL, AFetch, AOffset]);
+  Result := ASQL + GetLimitClause(AFetch, AOffset);
+end;
+
+function TBaseSQLGenerator.GetLimitClause(AFetch, AOffset: Integer): string;
+begin
+  // SQLite, PostgreSQL and MySQL
+  Result := Format(' LIMIT %d', [AFetch]);
+  if AOffset <> NO_OFFSET then
+    Result := Result + Format(' OFFSET %d', [AOffset]);
 end;
 
 end.

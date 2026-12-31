@@ -94,6 +94,28 @@ sudo apt install msodbcsql17 unixodbc
 
 ---
 
+### Versao minima de cada banco
+
+A tabela mostra o que o SQL gerado pelo framework exige. O driver do FireDAC e a biblioteca cliente podem exigir uma versao mais nova.
+
+| Banco | Versao minima | O que define a versao | Limite e paginacao |
+|---|---|---|---|
+| SQLite | 3 | - | `LIMIT n` |
+| PostgreSQL | 8.2 | `INSERT ... RETURNING` | `LIMIT n` |
+| MySQL | 5.0 | `INFORMATION_SCHEMA`, usado nos lotes | `LIMIT n` |
+| SQL Server | 2012 | `OFFSET ... FETCH` | `OFFSET 0 ROWS FETCH NEXT n ROWS ONLY` |
+| Oracle | 12c (12.1) | `OFFSET ... FETCH` | `OFFSET 0 ROWS FETCH NEXT n ROWS ONLY` |
+| Firebird | 2.0, ou 3.0 com colunas `BOOLEAN` | `ROWS` e `INSERT ... RETURNING` | `ROWS 1 TO n` |
+
+Os testes automatizados executam SQL em SQLite. Nos outros bancos o texto do SQL e conferido, mas nao executado; o PostgreSQL tem testes de integracao opcionais (veja [Testes](#testes)).
+
+*   A clausula de cada banco e escrita so em `GetLimitClause` do gerador (`Bridge.Connection.Generator.*`). `GetLimitSQL`, a conexao, o Query Builder e a paginacao por cursor usam a mesma.
+*   O SQL Server so aceita `OFFSET ... FETCH` depois de `ORDER BY`. Uma consulta sem ordenacao recebe `ORDER BY (SELECT NULL)`, que nao ordena nada: para saber quais linhas vem primeiro, informe a ordem.
+*   Uma classe propria de `IConnection` continua valendo: o Query Builder e, agora tambem, o cursor acrescentam o que `GetLimitClause` dela devolver. Se devolver vazio, o cursor usa `LIMIT n`, como antes. Para reescrever a consulta inteira, implemente tambem `ISelectLimiter`.
+*   `GenerateCreateTableScript` escreve so para SQLite.
+
+---
+
 ## \\u1F6E0 Como Usar
 
 ### 1. Definindo uma Entidade
@@ -388,7 +410,7 @@ O detalhe dos erros internos vai para o log: registre um `ILogProvider` com `TLo
 
 ### 6. Paginacao por Cursor Nativamente no Banco (Novo)
 
-O framework agora expoe nativamente o mecanismo de **Keyset Pagination** por meio de um middleware para Horse. Isso significa que apenas os registros estritamente necessarios sao consultados no banco de dados via `LIMIT`, sem trafegar tabelas inteiras para a memoria.
+O framework agora expoe nativamente o mecanismo de **Keyset Pagination** por meio de um middleware para Horse. Isso significa que apenas os registros estritamente necessarios sao consultados no banco de dados, com a clausula de limite de cada banco, sem trafegar tabelas inteiras para a memoria.
 
 Ao usar `TRestController.RegisterRoutes`, a rota paginada `/paged` e injetada automaticamente.
 
@@ -445,6 +467,7 @@ O projeto `Tests/UnitTests/BridgeFramework.Tests.dproj` reune os testes DUnitX. 
 | `Bridge.Tests.RttiHelper` | Construtores, propriedades e interfaces por RTTI |
 | `Bridge.Tests.Json` | Tipos, nulos, `[JsonIgnore]`, `[ProtectedField]`, subclasses de entidade e relacionamentos |
 | `Bridge.Tests.ColumnTypes` | Tipos de coluna, `Variant` e `[NullIfZero]` |
+| `Bridge.Tests.Dialects` | O SQL de cada um dos seis bancos, comparado como texto pelos conectores reais, sem servidor, e o driver que cada conector carrega |
 
 As units `Bridge.Tests.Rest*` testam a API por HTTP, com SQLite em memoria. `Bridge.Tests.SafeSql` executa o criterio `IN` e as gravacoes sem `[Id]` em SQLite, sem rede.
 
@@ -462,6 +485,23 @@ As units abaixo executam SQL em SQLite, em memoria ou em arquivo temporario, sem
 | `Bridge.Tests.Async` | Resultado, erro, thread de cada callback e liberacao de objetos e do controller no `TAsyncController` |
 | `Bridge.Tests.Concurrency` | Metadados, registro, RTTI, JSON, privilegios e log usados por varias threads, e crescimento de memoria, inclusive em falhas |
 
+#### PostgreSQL real (opcional)
+
+Estes testes sao os unicos que precisam de um servidor. Foram executados em um PostgreSQL 17, com a `libpq.dll` 10 de 32 bits.
+
+`Bridge.Tests.Postgres` executa CRUD, tipos, filtros, `IN`, lotes, paginacao, transacoes e conexoes em varias threads em um servidor PostgreSQL. Sem as variaveis abaixo, um teste ignorado avisa que ele nao rodou, e o resto da suite nao muda.
+
+| Variavel | Conteudo |
+|---|---|
+| `BRIDGE_TEST_PG_SERVER` | Servidor |
+| `BRIDGE_TEST_PG_DATABASE` | Banco. O nome precisa ter a palavra `test` ou `teste`, como em `app_test`; outro nome e recusado antes de conectar |
+| `BRIDGE_TEST_PG_USER` | Usuario com permissao de criar esquemas no banco |
+| `BRIDGE_TEST_PG_PASSWORD` | Senha, se houver. Nunca a grave em arquivo |
+| `BRIDGE_TEST_PG_PORT` | Porta, 5432 se omitida |
+| `BRIDGE_TEST_PG_VENDORLIB` | Caminho da `libpq.dll`, se nao estiver no `PATH`. O projeto de testes e Win32 e precisa da versao de 32 bits |
+
+Cada execucao cria um esquema `bridge_test_<id>`, trabalha so nele e o apaga no fim. Se o processo for interrompido no meio, o esquema fica e pode ser apagado a mao.
+
 Os testes marcados com `[Ignore]` descrevem defeitos conhecidos cuja correcao muda o comportamento publico. O motivo esta no proprio atributo. As units de concorrencia usam eventos com limite de tempo: um deadlock reprova o teste em vez de travar a suite. O callback de uma operacao assincrona roda antes de a tarefa devolver a conexao: o teste espera todas as devolucoes antes de terminar.
 
 ### Correcoes na persistencia
@@ -474,6 +514,19 @@ Os testes marcados com `[Ignore]` descrevem defeitos conhecidos cuja correcao mu
 *   `LoadPaged` e `ExistsFieldValue` nao deixam mais objetos na memoria.
 *   Criar um `TController<T>` com uma conexao nao abre mais a conexao padrao.
 *   `Commit` e `Rollback` nao escrevem mais no console.
+
+### Correcoes por banco
+
+*   SQL Server, Oracle e Firebird: `Limit` do Query Builder, a paginacao por cursor e as rotas `/paged` geravam `LIMIT`, que eles nao aceitam. O SQL de SQLite, PostgreSQL e MySQL nao mudou.
+*   SQL Server: a tabela com esquema, como `[Entity('VENDAS.PEDIDO')]`, vira `[VENDAS].[PEDIDO]` nas gravacoes, e nao mais `[VENDAS.PEDIDO]`.
+*   Oracle e Firebird: os lotes encontram as colunas de uma tabela cujo nome esta em minusculas no `[Entity]`.
+*   Firebird: o conector usa o driver `FB` do FireDAC. Antes incluia so o do InterBase, e a conexao falhava com `Driver [FB] is not registered`.
+*   A paginacao por cursor aceita criterios com grupos (`ctOpenGroup` e `ctCloseGroup`).
+*   Lotes, paginacao por cursor e Query Builder enviam texto como Unicode, como as gravacoes individuais. Antes, um caractere fora da pagina de codigo do Windows virava `?`.
+*   PostgreSQL: `Currency` e enviado como `NUMERIC`, e nao mais como `MONEY`. Antes, o filtro e a paginacao por uma coluna `NUMERIC` falhavam, e a gravacao guardava so duas casas decimais.
+*   PostgreSQL: um criterio com texto sobre uma coluna de outro tipo (Boolean, data ou valor) e recusado pelo servidor, exceto no `IN`. Informe o valor no tipo da coluna.
+*   A paginacao por cursor compara `TDateTime` como data. Antes ia como numero: o PostgreSQL recusava, e o SQLite repetia ou pulava paginas.
+*   Os lotes nao aceitam tabela com esquema no nome em nenhum banco.
 
 ### Conexoes e concorrencia
 

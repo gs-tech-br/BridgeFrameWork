@@ -97,6 +97,7 @@ implementation
 
 uses
   Bridge.Connection.Singleton,
+  Bridge.Connection.Utils,
   Bridge.MetaData.Attributes,
   Bridge.MetaData.Manager,
   Bridge.FastRtti;
@@ -326,7 +327,6 @@ var
   LScriptGenerator: TMetaDataScriptGenerator;
   LCursorResult: TCursorSelectResult;
   LCommand: TDBCommand;
-  I: Integer;
 begin
   Result := nil;
   
@@ -351,10 +351,7 @@ begin
     Result := FDataAccessObject.CreateDataSet(LCommand.SQL);
     try
       // Bind parameters
-      for I := 0 to High(LCommand.Params) do
-      begin
-        Result.ParamByName(LCommand.Params[I].Name).Value := LCommand.Params[I].Value;
-      end;
+      BindParams(Result, LCommand.Params);
       
       Result.Open;
     except

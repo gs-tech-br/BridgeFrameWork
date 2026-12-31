@@ -34,7 +34,7 @@ type
   TBaseConnection = class;
   TConnectionClass = class of TBaseConnection;
   
-  TBaseConnection = class(TInterfacedObject, IConnection)
+  TBaseConnection = class(TInterfacedObject, IConnection, ISelectLimiter)
   protected
     FConnection: TFDConnection;
     FWaitCursor: TFDGUIxWaitCursor;
@@ -109,10 +109,15 @@ type
 
     /// <summary>
     /// Returns the database-specific LIMIT clause for a given page size.
-    /// Default implementation returns ' LIMIT N' (SQLite, PostgreSQL, MySQL).
-    /// SQL Server connectors should override to return ' FETCH FIRST N ROWS ONLY' or use TOP.
+    /// It comes from the SQL generator of the connection, or is ' LIMIT N' when that one
+    /// does not descend from TBaseSQLGenerator.
     /// </summary>
     function GetLimitClause(const ALimit: Integer): string; virtual;
+
+    /// <summary>
+    /// Limits a whole SELECT. The default appends GetLimitClause.
+    /// </summary>
+    function LimitSelect(const ASQL: string; ALimit: Integer): string; virtual;
   end;
 
 implementation
@@ -240,32 +245,8 @@ begin
 end;
 
 procedure TBaseConnection.ApplyParams(AQuery: TFDQuery; const AParams: TParamValues);
-var
-  I: Integer;
-  LParam: TParamValue;
-  LFDParam: TFDParam;
 begin
-  for I := 0 to Length(AParams) - 1 do
-  begin
-    LParam := AParams[I];
-    LFDParam := AQuery.ParamByName(LParam.Name);
-
-    // Preserve nulls before assigning a typed value. VarToStr(Null) would
-    // otherwise turn a database NULL into an empty string.
-    if VarIsNull(LParam.Value) or VarIsEmpty(LParam.Value) then
-      LFDParam.Value := LParam.Value
-    // Bind all Delphi string kinds as Unicode. Letting FireDAC infer this from
-    // a Variant may choose an ANSI parameter on Linux, corrupting UTF-8 text.
-    // The criteria do not inform the kind: tkUnknown.
-    else if (LParam.TypeKind in [tkString, tkLString, tkWString, tkUString]) or
-       ((LParam.TypeKind = tkUnknown) and VarIsStr(LParam.Value)) then
-      LFDParam.AsWideString := VarToStr(LParam.Value)
-    // Para TDateTime (varDate), usar AsDateTime evita ambiguidade com varDouble.
-    else if VarType(LParam.Value) = varDate then
-      LFDParam.AsDateTime := VarToDateTime(LParam.Value)
-    else
-      LFDParam.Value := LParam.Value;
-  end;
+  BindParams(AQuery, AParams);
 end;
 
 function TBaseConnection.Find(const ATable: string;
@@ -332,15 +313,14 @@ begin
 
       if SameText(LOperator, 'BETWEEN') then
       begin
-        Result.ParamByName(LParamName + '_1').Value := LCriteriaItem.Value;
-        Result.ParamByName(LParamName + '_2').Value := LCriteriaItem.Value2;
+        ApplyParams(Result, [
+          TParamValue.Create(LParamName + '_1', LCriteriaItem.Value, tkUnknown),
+          TParamValue.Create(LParamName + '_2', LCriteriaItem.Value2, tkUnknown)]);
       end
       else if SameText(LOperator, 'LIKE') then
         Result.ParamByName(LParamName).AsWideString := '%' + VarToStr(LCriteriaItem.Value) + '%'
-      else if VarIsStr(LCriteriaItem.Value) then
-        Result.ParamByName(LParamName).AsWideString := VarToStr(LCriteriaItem.Value)
       else
-        Result.ParamByName(LParamName).Value := LCriteriaItem.Value;
+        ApplyParams(Result, [TParamValue.Create(LParamName, LCriteriaItem.Value, tkUnknown)]);
     end;
     ApplyParams(Result, LInParams);
   end;
@@ -491,9 +471,15 @@ end;
 
 function TBaseConnection.GetLimitClause(const ALimit: Integer): string;
 begin
-  // Default implementation for SQLite, PostgreSQL and MySQL.
-  // SQL Server connectors should override to use FETCH FIRST N ROWS ONLY.
-  Result := ' LIMIT ' + IntToStr(ALimit);
+  if FSQLGenerator is TBaseSQLGenerator then
+    Result := (FSQLGenerator as TBaseSQLGenerator).GetLimitClause(ALimit)
+  else
+    Result := ' LIMIT ' + IntToStr(ALimit);
+end;
+
+function TBaseConnection.LimitSelect(const ASQL: string; ALimit: Integer): string;
+begin
+  Result := ASQL + GetLimitClause(ALimit);
 end;
 
 procedure TBaseConnection.OnDataSetAfterOpen(DataSet: TDataSet);

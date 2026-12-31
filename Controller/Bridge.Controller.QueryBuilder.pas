@@ -151,7 +151,6 @@ var
   LScriptGenerator: TMetaDataScriptGenerator;
   LCursorResult: TCursorSelectResult;
   LConnection: IConnection;
-  I: Integer;
 begin
   // We need to access IConnection from Model.
   // IModel exposes Connection property.
@@ -168,10 +167,7 @@ begin
     Result := LConnection.CreateDataSet(LCursorResult.SQL);
     try
       // Bind parameters
-      for I := 0 to High(LCursorResult.ParamValues) do
-      begin
-        Result.ParamByName(LCursorResult.ParamValues[I].Name).Value := LCursorResult.ParamValues[I].Value;
-      end;
+      BindParams(Result, LCursorResult.ParamValues);
       
       Result.Open;
     except

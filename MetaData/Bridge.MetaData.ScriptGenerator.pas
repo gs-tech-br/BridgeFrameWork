@@ -43,6 +43,7 @@ type
 
     function GenerateWhereClause(AObject: TObject; const AMetaData: TEntityMetaData): TWhereClauseResult;
     function EnsureUniqueOrdering(const AOrderBy: TArray<TOrderByItem>; const AMetaData: TEntityMetaData): TArray<TOrderByItem>;
+    function LimitSelect(const ASQL: string; ALimit: Integer): string;
 
   public
     constructor Create(AConnection: IConnection);
@@ -120,6 +121,35 @@ destructor TMetaDataScriptGenerator.Destroy;
 begin
   FConnection := nil;
   inherited;
+end;
+
+/// <summary>
+/// Value of the last item to compare with the column: a TDateTime goes as a date, as it was
+/// written. A [NullIfZero] zero remains zero, since nothing compares with NULL.
+/// </summary>
+function CursorValue(AItem: TObject; const AMeta: TPropertyMeta): Variant;
+begin
+  if AMeta.NullIfZero then
+    Result := TDataMapper.PropertyValue(AItem, AMeta)
+  else
+    Result := TDataMapper.ColumnValue(AItem, AMeta);
+end;
+
+/// <summary>
+/// Limits the SELECT in the syntax of the connection.
+/// </summary>
+function TMetaDataScriptGenerator.LimitSelect(const ASQL: string; ALimit: Integer): string;
+var
+  LConnection: IConnection;
+  LLimiter: ISelectLimiter;
+begin
+  LConnection := Connection;
+  if LConnection = nil then
+    Result := ASQL + ' LIMIT ' + IntToStr(ALimit)
+  else if Supports(LConnection, ISelectLimiter, LLimiter) then
+    Result := LLimiter.LimitSelect(ASQL, ALimit)
+  else
+    Result := ASQL + LConnection.GetLimitClause(ALimit);
 end;
 
 function TMetaDataScriptGenerator.GenerateInsertScript(AObject: TObject): TScriptInsert;
@@ -454,6 +484,7 @@ var
   LOperator: string;
   LOrderBy: TArray<TOrderByItem>;
   LInParams: TParamValues;
+  LSelect: string;
 begin
   Result.SQL := '';
   SetLength(Result.ParamValues, 0);
@@ -481,8 +512,20 @@ begin
     begin
       LCriterion := ACriteria[I];
       
-      if not LWhereClause.IsEmpty then
+      // As in GenerateSelect: no operator after an opening or before a closing.
+      if not LWhereClause.IsEmpty and
+         (ACriteria[I - 1].CriterionType <> ctOpenGroup) and
+         (LCriterion.CriterionType <> ctCloseGroup) then
         LWhereClause := LWhereClause + ' ' + GetLogicOperator(LCriterion.LogicOperator) + ' ';
+
+      if LCriterion.CriterionType <> ctCondition then
+      begin
+        if LCriterion.CriterionType = ctOpenGroup then
+          LWhereClause := LWhereClause + '('
+        else
+          LWhereClause := LWhereClause + ')';
+        Continue;
+      end;
         
       LParamName := 'f' + IntToStr(LParamIndex);
       LOperator := LCriterion.SQLOperator;
@@ -566,7 +609,7 @@ begin
         if Assigned(LMetaData.PrimaryKeyField) and (LPropMeta.RttiField = LMetaData.PrimaryKeyField) then
           LValue := TFastField.GetAsVariant(ALastItem, LMetaData.PrimaryKeyOffset, LMetaData.PrimaryKeyTypeKind)
         else
-          LValue := TDataMapper.PropertyValue(ALastItem, LPropMeta);
+          LValue := CursorValue(ALastItem, LPropMeta);
         
         // Build sub-condition for this level
         LSubCondition := '';
@@ -602,7 +645,7 @@ begin
           begin
             LParamList[High(LParamList)] := TParamValue.Create(
               LParamName, 
-              TDataMapper.PropertyValue(ALastItem, LPreviousMeta),
+              CursorValue(ALastItem, LPreviousMeta),
               LPreviousMeta.TypeKind);
           end;
           
@@ -680,10 +723,11 @@ begin
   if not LOrderClause.IsEmpty then
     Result.SQL := Result.SQL + ' ORDER BY ' + LOrderClause;
   
-  // Add LIMIT clause for page size
-  // Note: SQLite uses LIMIT, other databases may use TOP or FETCH FIRST
-  // For now, using LIMIT which works with SQLite, MySQL, PostgreSQL
-  Result.SQL := Result.SQL + ' LIMIT ' + IntToStr(APageSize);
+  LSelect := Result.SQL;
+  Result.SQL := LimitSelect(LSelect, APageSize);
+  // A connection of the application may have no clause: a page is never the whole table.
+  if Result.SQL = LSelect then
+    Result.SQL := LSelect + ' LIMIT ' + IntToStr(APageSize);
     
   Result.ParamValues := LParamList;
 end;
@@ -839,7 +883,7 @@ begin
       Result.SQL := Result.SQL + ' ORDER BY ' + LOrderClause;
 
     if ALimit > 0 then
-      Result.SQL := Result.SQL + Connection.GetLimitClause(ALimit);
+      Result.SQL := LimitSelect(Result.SQL, ALimit);
 
     // Convert TList to TArray
     SetLength(LParamValuesArray, LParamList.Count);

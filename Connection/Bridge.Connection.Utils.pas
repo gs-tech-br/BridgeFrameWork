@@ -27,6 +27,12 @@ uses
   function FormatValue(const AValue: Variant; const AOperator: TComparisonOperator): string;
 
   /// <summary>
+  /// Gives the values to the parameters of the query. Every command except the batches binds
+  /// here: texts as Unicode and, in PostgreSQL, Currency as NUMERIC.
+  /// </summary>
+  procedure BindParams(AQuery: TFDQuery; const AParams: TParamValues);
+
+  /// <summary>
   /// Writes an IN criterion with one parameter per value (AParamName_1, AParamName_2...).
   /// The value is a Variant array, a single value or a text separated by commas. In the
   /// text, 'single quotes' keep commas and spaces, and '' inside them is one quote; blank
@@ -74,12 +80,52 @@ uses
   System.DateUtils;
 
 /// <summary>
-/// Parameter type of a Variant property in a batch, taken from the first non-null
-/// row. ftUnknown when every row is null: the caller writes NULL as a literal,
-/// since FireDAC rejects an array parameter whose data type it cannot infer.
-/// Other property types keep ftUnknown and let FireDAC infer it as before.
+/// FireDAC sends Currency to PostgreSQL as MONEY: it has two decimals and no comparison
+/// with NUMERIC.
 /// </summary>
-function BatchParamDataType(AList: TList<TObject>; const APropMeta: TPropertyMeta): TFieldType;
+function CurrencyIsMoney(AConnection: TFDCustomConnection): Boolean;
+begin
+  Result := Assigned(AConnection) and SameText(AConnection.DriverName, 'PG');
+end;
+
+procedure BindParams(AQuery: TFDQuery; const AParams: TParamValues);
+var
+  LParam: TParamValue;
+  LFDParam: TFDParam;
+begin
+  for LParam in AParams do
+  begin
+    LFDParam := AQuery.ParamByName(LParam.Name);
+
+    // Preserve nulls before assigning a typed value. VarToStr(Null) would
+    // otherwise turn a database NULL into an empty string.
+    if VarIsNull(LParam.Value) or VarIsEmpty(LParam.Value) then
+      LFDParam.Value := LParam.Value
+    // Bind all Delphi string kinds as Unicode. Letting FireDAC infer this from
+    // a Variant may choose an ANSI parameter, losing what is not in the code page.
+    // The criteria do not inform the kind: tkUnknown.
+    else if (LParam.TypeKind in [tkString, tkLString, tkWString, tkUString]) or
+       ((LParam.TypeKind = tkUnknown) and VarIsStr(LParam.Value)) then
+      LFDParam.AsWideString := VarToStr(LParam.Value)
+    // Para TDateTime (varDate), usar AsDateTime evita ambiguidade com varDouble.
+    else if VarType(LParam.Value) = varDate then
+      LFDParam.AsDateTime := VarToDateTime(LParam.Value)
+    else if (VarType(LParam.Value) = varCurrency) and CurrencyIsMoney(AQuery.Connection) then
+      LFDParam.AsBCD := LParam.Value
+    else
+      LFDParam.Value := LParam.Value;
+  end;
+end;
+
+/// <summary>
+/// Parameter type of a property in a batch. That of a Variant is taken from the first
+/// non-null row, and is ftUnknown when every row is null: the caller writes NULL as a
+/// literal, since FireDAC rejects an array parameter whose data type it cannot infer.
+/// Texts and Currency follow BindParams. Other property types keep ftUnknown and let
+/// FireDAC infer it as before.
+/// </summary>
+function BatchParamDataType(AConnection: TFDCustomConnection; AList: TList<TObject>;
+  const APropMeta: TPropertyMeta): TFieldType;
 var
   LObject: TObject;
   LValue: Variant;
@@ -91,15 +137,28 @@ begin
     else
       Exit(ftInteger);
 
+  if APropMeta.TypeKind in [tkString, tkLString, tkWString, tkUString] then
+    Exit(ftWideString);
+
   Result := ftUnknown;
   if APropMeta.TypeKind <> tkVariant then
+  begin
+    if (APropMeta.TypeKind = tkFloat) and CurrencyIsMoney(AConnection) and
+       (VarType(TDataMapper.ColumnValue(AList[0], APropMeta)) = varCurrency) then
+      Result := ftBCD;
     Exit;
+  end;
 
   for LObject in AList do
   begin
     LValue := TFastField.GetVariant(LObject, APropMeta.Offset);
-    if not (VarIsNull(LValue) or VarIsEmpty(LValue)) then
-      Exit(VarTypeToDataType(VarType(LValue)));
+    if VarIsNull(LValue) or VarIsEmpty(LValue) then
+      Continue;
+    if VarIsStr(LValue) then
+      Exit(ftWideString);
+    if (VarType(LValue) = varCurrency) and CurrencyIsMoney(AConnection) then
+      Exit(ftBCD);
+    Exit(VarTypeToDataType(VarType(LValue)));
   end;
 end;
 
@@ -207,7 +266,7 @@ begin
       LColumnName := AQuoteIdentifier(LPropMeta.ColumnName);
       LFields := LFields + LColumnName;
 
-      LParamType := BatchParamDataType(LGenericList, LPropMeta);
+      LParamType := BatchParamDataType(AConnection, LGenericList, LPropMeta);
       if (LPropMeta.TypeKind = tkVariant) and (LParamType = ftUnknown) then
       begin
         LParams := LParams + 'NULL';
@@ -323,7 +382,7 @@ begin
 
       LColumnName := AQuoteIdentifier(LPropMeta.ColumnName);
 
-      LParamType := BatchParamDataType(LGenericList, LPropMeta);
+      LParamType := BatchParamDataType(AConnection, LGenericList, LPropMeta);
       if (LPropMeta.TypeKind = tkVariant) and (LParamType = ftUnknown) then
       begin
         LSetClause := LSetClause + LColumnName + ' = NULL';

@@ -133,7 +133,8 @@ begin
   if not FCacheColumns.TryGetValue(LTableNameKey, LCachedList) then
   begin
     LCachedList := TStringList.Create;
-    LQuery := Self.CreateDataSet(Format(LSQL, [QuotedStr(ATable)]));
+    // The catalog keeps in upper case the names written without quotes.
+    LQuery := Self.CreateDataSet(Format(LSQL, [QuotedStr(LTableNameKey)]));
     try
       LQuery.Open;
       LQuery.First;
