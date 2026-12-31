@@ -163,7 +163,7 @@ type
     [Test]
     procedure CreateTable_IsWrittenForSQLite;
     [Test]
-    procedure Connector_UsesTheConfiguredLibrary;
+    procedure Connector_ReachesItsDriver;
   end;
 
   [TestFixture]
@@ -238,6 +238,7 @@ type
     function LimitText(ALimit: Integer): string; override;
     function PageText(AFetch, AOffset: Integer): string; override;
     function CatalogName(const AName: string): string; override;
+    function DriverErrorText: string; override;
   end;
 
   [TestFixture]
@@ -679,7 +680,7 @@ begin
     'HAPPENED_AT DATETIME, STARTS_AT REAL)', FScripts.GenerateCreateTableScript(TSqlEvent));
 end;
 
-procedure TDialectTests.Connector_UsesTheConfiguredLibrary;
+procedure TDialectTests.Connector_ReachesItsDriver;
 var
   LClass: TConnectionClass;
   LConfig: IDriverConfigProvider;
@@ -905,6 +906,12 @@ end;
 function TOracleDialectTests.CatalogName(const AName: string): string;
 begin
   Result := UpperCase(AName);
+end;
+
+// Without an Oracle client the driver stops before it names the library.
+function TOracleDialectTests.DriverErrorText: string;
+begin
+  Result := '[Ora]';
 end;
 
 { TFirebirdDialectTests }
