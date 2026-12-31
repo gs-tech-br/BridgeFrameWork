@@ -459,7 +459,7 @@ As units abaixo executam SQL em SQLite, em memoria ou em arquivo temporario, sem
 | `Bridge.Tests.Relations` | `TLazy`, `[BelongsTo]`, `[HasMany]` e registro de controllers |
 | `Bridge.Tests.ResponseProtection` | Cache de privilegios, acesso aos campos, cursor e o resolvedor que le as tabelas `BRIDGE_*` |
 | `Bridge.Tests.Pool` | Pool, fabrica, conexao unica e o tempo de vida da conexao, com varias threads |
-| `Bridge.Tests.Async` | Resultado, erro, thread de cada callback e liberacao de objetos no `TAsyncController` |
+| `Bridge.Tests.Async` | Resultado, erro, thread de cada callback e liberacao de objetos e do controller no `TAsyncController` |
 | `Bridge.Tests.Concurrency` | Metadados, registro, RTTI, JSON, privilegios e log usados por varias threads, e crescimento de memoria, inclusive em falhas |
 
 Os testes marcados com `[Ignore]` descrevem defeitos conhecidos cuja correcao muda o comportamento publico. O motivo esta no proprio atributo.

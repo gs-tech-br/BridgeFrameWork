@@ -564,8 +564,10 @@ procedure TAsyncTests.Controller_CanBeFreedBeforeTheTask(AOperation: TAsyncOpera
 var
   LGate: TEvent;
   LPerson: TAsyncPerson;
+  LReused: Pointer;
 begin
   FConnection.Execute('INSERT INTO PERSON VALUES (1, ''a'')');
+  LReused := nil;
   LGate := TEvent.Create(nil, True, False, '');
   LPerson := TAsyncPerson.Create;
   try
@@ -580,11 +582,14 @@ begin
       end;
     Start(AOperation, LPerson);
     FreeAndNil(FController);
+    // Takes the memory of the controller, or what it held would still look valid.
+    LReused := AllocMem(TAsyncController.InstanceSize);
     LGate.SetEvent;
     WaitForTheEnd;
     CheckText('', FError);
     Assert.IsTrue(FResult.Success, FResult.Message);
   finally
+    FreeMem(LReused);
     LPerson.Free;
     LGate.Free;
   end;
@@ -705,7 +710,7 @@ begin
           begin
             TInterlocked.Exchange(LDone, 1);
           end);
-        PumpUntil(
+        WaitUntil(
           function: Boolean
           begin
             Result := TInterlocked.CompareExchange(LDone, 0, 0) = 1;
