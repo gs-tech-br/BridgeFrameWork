@@ -329,7 +329,9 @@ type
     /// <summary>
     /// Returns a database-specific LIMIT/TOP clause for the given page size.
     /// Used by SQL generators to ensure portability across different databases.
-    /// Example: ' LIMIT 10' for SQLite/PostgreSQL, ' FETCH FIRST 10 ROWS ONLY' for SQL Server 2012+.
+    /// Example: ' LIMIT 10' for SQLite, PostgreSQL and MySQL, ' OFFSET 0 ROWS FETCH NEXT 10
+    /// ROWS ONLY' for SQL Server 2012+ and Oracle 12c+, ' ROWS 1 TO 10' for Firebird.
+    /// The clause is appended to the SELECT; see ISelectLimiter for SQL Server.
     /// </summary>
     /// <param name="ALimit">Maximum number of records to return</param>
     /// <returns>Database-specific SQL fragment for limiting results</returns>
@@ -364,6 +366,16 @@ type
     /// <param name="AObject">Object to generate the command</param>
     /// <returns>SQL DELETE command with parameters</returns>
     function GetDeleteCommand(const AObject: TObject): TDBCommand;
+  end;
+
+  /// <summary>
+  /// Optional for a connection: limits a whole SELECT, for the databases where the clause
+  /// depends on the rest of the query (SQL Server refuses it without ORDER BY). For a
+  /// connection without this interface, GetLimitClause is appended to the SELECT.
+  /// </summary>
+  ISelectLimiter = interface
+    ['{5B1D7C52-6E0A-4B7E-9A39-0C5B1B6D2F84}']
+    function LimitSelect(const ASQL: string; ALimit: Integer): string;
   end;
 
 implementation

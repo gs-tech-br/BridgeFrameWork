@@ -13,8 +13,8 @@ uses
   FireDAC.Comp.UI,
   FireDAC.DApt,
   FireDAC.Phys,
-  FireDAC.Phys.IB,
-  FireDAC.Phys.IBDef,
+  FireDAC.Phys.FB,
+  FireDAC.Phys.FBDef,
   FireDAC.Stan.Async,
   FireDAC.Stan.Def,
   FireDAC.Stan.Option,
@@ -36,7 +36,7 @@ uses
 type
   TConnectionFirebird = class(TBaseConnection)
   strict private
-    FDriverLink: TFDPhysIBDriverLink;
+    FDriverLink: TFDPhysFBDriverLink;
   protected
     function CreateConnection: TFDConnection; override;
     procedure ConfigureDriver; override;
@@ -85,7 +85,7 @@ end;
 
 procedure TConnectionFirebird.ConfigureDriver;
 begin
-  FDriverLink := TFDPhysIBDriverLink.Create(nil);
+  FDriverLink := TFDPhysFBDriverLink.Create(nil);
 
   if FDriverConfig.GetVendorLib <> '' then
     FDriverLink.VendorLib := FDriverConfig.GetVendorLib;
@@ -137,7 +137,8 @@ begin
   if not FCacheColumns.TryGetValue(LTableNameKey, LCachedList) then
   begin
     LCachedList := TStringList.Create;
-    LQuery := Self.CreateDataSet(Format(LSQL, [QuotedStr(ATable)]));
+    // The catalog keeps in upper case the names written without quotes.
+    LQuery := Self.CreateDataSet(Format(LSQL, [QuotedStr(LTableNameKey)]));
     try
       LQuery.Open;
       LQuery.First;

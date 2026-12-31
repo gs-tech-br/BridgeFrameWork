@@ -34,7 +34,7 @@ type
   TBaseConnection = class;
   TConnectionClass = class of TBaseConnection;
   
-  TBaseConnection = class(TInterfacedObject, IConnection)
+  TBaseConnection = class(TInterfacedObject, IConnection, ISelectLimiter)
   protected
     FConnection: TFDConnection;
     FWaitCursor: TFDGUIxWaitCursor;
@@ -109,10 +109,15 @@ type
 
     /// <summary>
     /// Returns the database-specific LIMIT clause for a given page size.
-    /// Default implementation returns ' LIMIT N' (SQLite, PostgreSQL, MySQL).
-    /// SQL Server connectors should override to return ' FETCH FIRST N ROWS ONLY' or use TOP.
+    /// It comes from the SQL generator of the connection, or is ' LIMIT N' when that one
+    /// does not descend from TBaseSQLGenerator.
     /// </summary>
     function GetLimitClause(const ALimit: Integer): string; virtual;
+
+    /// <summary>
+    /// Limits a whole SELECT. The default appends GetLimitClause.
+    /// </summary>
+    function LimitSelect(const ASQL: string; ALimit: Integer): string; virtual;
   end;
 
 implementation
@@ -491,9 +496,15 @@ end;
 
 function TBaseConnection.GetLimitClause(const ALimit: Integer): string;
 begin
-  // Default implementation for SQLite, PostgreSQL and MySQL.
-  // SQL Server connectors should override to use FETCH FIRST N ROWS ONLY.
-  Result := ' LIMIT ' + IntToStr(ALimit);
+  if FSQLGenerator is TBaseSQLGenerator then
+    Result := (FSQLGenerator as TBaseSQLGenerator).GetLimitClause(ALimit)
+  else
+    Result := ' LIMIT ' + IntToStr(ALimit);
+end;
+
+function TBaseConnection.LimitSelect(const ASQL: string; ALimit: Integer): string;
+begin
+  Result := ASQL + GetLimitClause(ALimit);
 end;
 
 procedure TBaseConnection.OnDataSetAfterOpen(DataSet: TDataSet);

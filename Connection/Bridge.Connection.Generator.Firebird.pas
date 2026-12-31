@@ -3,6 +3,7 @@ unit Bridge.Connection.Generator.Firebird;
 interface
 
 uses
+  System.Math,
   System.SysUtils,
   Bridge.Connection.Types,
   Bridge.Connection.Generator.Base,
@@ -15,7 +16,7 @@ type
   TFirebirdGenerator = class(TBaseSQLGenerator)
   public
     function GenerateInsert(const AObject: TObject; const AMetaDataGenerator: TMetaDataScriptGenerator): TDBCommand; override;
-    function GetLimitSQL(const ASQL: string; AFetch, AOffset: Integer): string; override;
+    function GetLimitClause(AFetch: Integer; AOffset: Integer = NO_OFFSET): string; override;
   end;
 
 implementation
@@ -51,12 +52,13 @@ begin
   end;
 end;
 
-function TFirebirdGenerator.GetLimitSQL(const ASQL: string; AFetch, AOffset: Integer): string;
+function TFirebirdGenerator.GetLimitClause(AFetch, AOffset: Integer): string;
+var
+  LOffset: Integer;
 begin
-  // Firebird syntax: ROWS offset+1 TO offset+fetch
-  // Or since FB 2.5/3.0: OFFSET x ROWS FETCH NEXT y ROWS ONLY
-  // Using generic LIMIT compatible approach if driver supports it, strictly standard FB is:
-  Result := Format('%s ROWS %d TO %d', [ASQL, AOffset + 1, AOffset + AFetch]);
+  // Accepted since Firebird 2.0; OFFSET ... FETCH only exists since 3.0.
+  LOffset := Max(AOffset, 0);
+  Result := Format(' ROWS %d TO %d', [LOffset + 1, LOffset + AFetch]);
 end;
 
 end.

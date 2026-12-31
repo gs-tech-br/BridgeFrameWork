@@ -54,6 +54,7 @@ type
     function CreateDataSet(const ASQLValue: string): TFDQuery; override;
 
     procedure InsertBatch(const AList: TObject; AClassType: TClass); override;
+    function LimitSelect(const ASQL: string; ALimit: Integer): string; override;
   end;
 
 implementation
@@ -187,7 +188,12 @@ end;
 
 function TConnectionSQLServer.GetQuotedTableName(const AObject: TObject): string;
 begin
-  Result := '[' + inherited GetQuotedTableName(AObject) + ']';
+  Result := TSQLServerGenerator.QuoteName(inherited GetQuotedTableName(AObject));
+end;
+
+function TConnectionSQLServer.LimitSelect(const ASQL: string; ALimit: Integer): string;
+begin
+  Result := inherited LimitSelect(TSQLServerGenerator.EnsureOrderBy(ASQL), ALimit);
 end;
 
 function TConnectionSQLServer.getSeq(const ATable, AColumnName: string): Variant;
@@ -212,7 +218,7 @@ begin
     end,
     function(Identifier: string): string
     begin
-      Result := '[' + Identifier + ']';
+      Result := TSQLServerGenerator.QuoteName(Identifier);
     end
   );
 end;
