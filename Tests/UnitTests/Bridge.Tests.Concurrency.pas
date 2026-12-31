@@ -130,6 +130,8 @@ type
     [Test]
     procedure Connections_LeaveNothing;
     [Test]
+    procedure RefusedConnections_LeaveNothing;
+    [Test]
     procedure MetaData_LeavesNothing;
     [Test]
     procedure Privileges_LeaveNothing;
@@ -139,6 +141,7 @@ implementation
 
 uses
   System.Classes,
+  System.IOUtils,
   System.SyncObjs,
   System.Generics.Collections,
   Neon.Core.Persistence,
@@ -643,6 +646,20 @@ begin
       QueryText(LConnection, 'SELECT * FROM SHARED_ITEM');
     end);
   Assert.AreEqual(LLive, TProbeConnection.LiveCount);
+end;
+
+// A server that is down is tried again many times.
+procedure TMemoryTests.RefusedConnections_LeaveNothing;
+begin
+  CheckNoGrowth(30,
+    procedure
+    begin
+      Assert.WillRaiseAny(
+        procedure
+        begin
+          CreateFileConnection(TPath.Combine(TPath.GetTempPath, 'bridge_missing_dir\missing.db'));
+        end);
+    end);
 end;
 
 procedure TMemoryTests.MetaData_LeavesNothing;
