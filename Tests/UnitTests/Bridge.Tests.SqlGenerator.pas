@@ -807,10 +807,12 @@ end;
 procedure TSqlSelectTests.In_Parameters_FollowTheTypeOfTheColumn;
 var
   LParams: TParamValues;
+  LNumber: Integer;
 begin
+  LNumber := 2; // a literal in VarArrayOf would be a Byte
   // A database such as PostgreSQL refuses to compare an integer with a text.
   CheckInTypes(TSqlItem, 'QTY', '1,''2''', [varInteger, varInteger]);
-  CheckInTypes(TSqlItem, 'qty', VarArrayOf(['1', 2]), [varInteger, varInteger]);
+  CheckInTypes(TSqlItem, 'qty', VarArrayOf(['1', LNumber]), [varInteger, varInteger]);
   CheckInTypes(TSqlEvent, 'ID', '1,5000000000', [varInteger, varInt64]);
   CheckInTypes(TSqlItem, 'PRICE', '1.5,2', [varDouble, varDouble]);
   CheckInTypes(TSqlEvent, 'TOTAL', '1.5', [varCurrency]);
@@ -830,10 +832,13 @@ begin
 end;
 
 procedure TSqlSelectTests.In_UnknownColumn_FollowsTheQuotes;
+var
+  LNumber: Integer;
 begin
+  LNumber := 2; // a literal in VarArrayOf would be a Byte
   // Without the type of the column the text means what it meant in the SQL.
   CheckInTypes(TSqlItem, 'X.CODE', '1,''2'',3.5,ab,$F', [varInteger, varUString, varDouble, varUString, varUString]);
-  CheckInTypes(TSqlItem, 'X.CODE', VarArrayOf(['1', 2]), [varUString, varInteger]);
+  CheckInTypes(TSqlItem, 'X.CODE', VarArrayOf(['1', LNumber]), [varUString, varInteger]);
 end;
 
 procedure TSqlSelectTests.In_Cursor_UsesOneParameterPerValue;

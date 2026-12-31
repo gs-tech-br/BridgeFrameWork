@@ -274,8 +274,11 @@ var
   LParamName: string;
   LCriteriaItem: TCriterion;
   LOperator: string;
+  LInParams: TParamValues;
+  LItemParams: TParamValues;
   I: Integer;
 begin
+  LInParams := nil;
   LSQL := Format('SELECT * FROM %s', [ATable]);
   LWhere := '';
 
@@ -294,7 +297,11 @@ begin
         LWhere := LWhere + GetLogicOperator(LCriteriaItem.LogicOperator);
 
       if SameText(LOperator, 'IN') then
-        LWhere := LWhere + LCriteriaItem.Column + ' IN (' + VarToStr(LCriteriaItem.Value) + ')'
+      begin
+        // Only the table is known here, not the entity: no column types.
+        LWhere := LWhere + BuildInCondition(LCriteriaItem, LParamName, nil, LItemParams);
+        LInParams := LInParams + LItemParams;
+      end
       else if SameText(LOperator, 'BETWEEN') then
         LWhere := LWhere + LCriteriaItem.Column + ' BETWEEN :' + LParamName + '_1 AND :' + LParamName + '_2'
       else if SameText(LOperator, 'IS NULL') or SameText(LOperator, 'IS NOT NULL') then
@@ -315,7 +322,7 @@ begin
       LOperator := LCriteriaItem.SQLOperator;
       LParamName := 'p' + IntToStr(I);
 
-      // Sem parametros para IN, IS NULL, IS NOT NULL
+      // IN ja traz os parametros prontos; IS NULL e IS NOT NULL nao tem
       if SameText(LOperator, 'IN') or
          SameText(LOperator, 'IS NULL') or
          SameText(LOperator, 'IS NOT NULL') then
@@ -331,6 +338,7 @@ begin
       else
         Result.ParamByName(LParamName).Value := LCriteriaItem.Value;
     end;
+    ApplyParams(Result, LInParams);
   end;
 
   Result.Open;
